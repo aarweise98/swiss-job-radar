@@ -1,5 +1,6 @@
 """Crawl orchestration, scoring and background tasks."""
 import logging
+import re
 import threading
 import traceback
 from datetime import datetime, timedelta
@@ -13,7 +14,16 @@ from .scoring import compute_fit, priority, profile_skills, title_relevant
 from .sources import SOURCE_LABELS, SOURCES
 from .sources.adzuna import AdzunaSource
 from .sources.base import JobStub, SourceBlocked
-from .textutil import detect_language, required_languages
+from .textutil import detect_language, norm, required_languages
+
+_ABROAD = re.compile(r"\b(germany|deutschland|france|frankreich|austria|osterreich|italy|italien|"
+                     r"liechtenstein|baden-wurttemberg|bayern|alsace|elsass|grand est)\b")
+
+
+def outside_switzerland(job) -> bool:
+    if job.source == "arbeitsagentur":
+        return True
+    return bool(_ABROAD.search(norm(job.location_text or "")))
 
 log = logging.getLogger("jobradar")
 
@@ -115,6 +125,8 @@ def crawl_user(user_id: int, logf) -> dict:
         enabled.sort(key=lambda k: k == "linkedin")
         if "adzuna" in enabled and not AdzunaSource.available():
             enabled.remove("adzuna")
+        if cfg.get("only_switzerland", True) and "arbeitsagentur" in enabled:
+            enabled.remove("arbeitsagentur")
         if "workday" in enabled and not cfg.get("workday_urls"):
             enabled.remove("workday")
 
@@ -171,6 +183,8 @@ def crawl_user(user_id: int, logf) -> dict:
                 job = _upsert_job(db, s)
                 db.commit()                      # release the write lock before geocoding
                 if not title_relevant(job.title, cfg):
+                    continue
+                if cfg.get("only_switzerland", True) and outside_switzerland(job):
                     continue
                 uj = db.scalar(select(UserJob).where(UserJob.user_id == user_id, UserJob.job_id == job.id))
                 is_new = uj is None

@@ -47,3 +47,12 @@ def test_distance():
     assert distance_factor(None, c) == 0.7
     assert priority(80, None, 10, c) > priority(80, None, 90, c)
     assert priority(60, 90, 10, c) == 90.0
+
+
+def test_outside_switzerland():
+    from types import SimpleNamespace as J
+    from app.crawler import outside_switzerland
+    assert outside_switzerland(J(source="linkedin", location_text="Lörrach, Baden-Württemberg, Germany"))
+    assert outside_switzerland(J(source="arbeitsagentur", location_text="79539 Lörrach"))
+    assert not outside_switzerland(J(source="linkedin", location_text="Basel, Basel, Switzerland"))
+    assert not outside_switzerland(J(source="jobsch", location_text="4123 Allschwil"))

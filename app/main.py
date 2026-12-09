@@ -251,6 +251,9 @@ def jobs_page(request: Request, user: User = Depends(current_user), db=Depends(g
         "distance": func.coalesce(UserJob.distance_km, 9999).asc(),
     }.get(sort, UserJob.priority.desc())
     rows = db.scalars(stmt.order_by(order)).all()
+    if cfg.get("only_switzerland", True):
+        from .crawler import outside_switzerland
+        rows = [r for r in rows if not outside_switzerland(r.job)]
 
     groups: dict[str, list[UserJob]] = {}
     for uj in rows:
@@ -592,6 +595,7 @@ async def settings_save(request: Request, user: User = Depends(current_user), db
     s["seniority"] = str(form.get("seniority", "senior"))
     s["sources"] = {k: bool(form.get(f"src_{k}")) for k in SOURCES}
     s["auto_crawl"] = bool(form.get("auto_crawl"))
+    s["only_switzerland"] = bool(form.get("only_switzerland"))
     if s["home_location"] != old_home or s.get("home_lat") is None:
         c = geocode(s["home_location"])
         s["home_lat"], s["home_lon"] = (c if c else (None, None))

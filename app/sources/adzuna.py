@@ -21,7 +21,10 @@ class AdzunaSource:
         if not self.available():
             return []
         out = []
-        for country, where in (("ch", location), ("de", self.cfg.get("home_location") or location)):
+        countries = [("ch", location)]
+        if not self.cfg.get("only_switzerland", True):
+            countries.append(("de", self.cfg.get("home_location") or location))
+        for country, where in countries:
             r = self.http.get(API.format(country=country, page=1), params={
                 "app_id": config.ADZUNA_APP_ID, "app_key": config.ADZUNA_APP_KEY,
                 "what": term, "where": where, "results_per_page": 50,

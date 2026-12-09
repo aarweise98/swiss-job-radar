@@ -34,9 +34,11 @@
         <option value="{{ k }}" {{ 'selected' if cfg.seniority==k }}>{{ v }}</option>{% endfor %}</select></label>
     </div>
     <label>Maximales Alter der Inserate (Tage)<input type="number" name="max_age_days" value="{{ cfg.max_age_days }}" min="1" max="120"></label>
+    <label class="check"><input type="checkbox" name="only_switzerland" {{ 'checked' if cfg.only_switzerland }}> Nur Stellen in der Schweiz</label>
     <fieldset><legend>Quellen</legend>
       {% for k, v in source_labels.items() %}
       <label class="check"><input type="checkbox" name="src_{{ k }}" {{ 'checked' if cfg.sources.get(k) }}> {{ v }}
+        {% if k=='arbeitsagentur' %}<span class="muted small">(nur Deutschland)</span>{% endif %}
         {% if k=='adzuna' and not adzuna %}<span class="muted small">(vom Admin nicht konfiguriert)</span>{% endif %}</label>
       {% endfor %}
     </fieldset>

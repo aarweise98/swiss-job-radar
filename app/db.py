@@ -42,7 +42,8 @@ DEFAULT_SETTINGS: dict = {
     "years_experience": 5,
     "seniority": "senior",  # junior | mid | senior | lead | director
     "sources": {"jobsch": True, "linkedin": True, "workday": True,
-                "arbeitsagentur": True, "adzuna": True},
+                "arbeitsagentur": False, "adzuna": True},
+    "only_switzerland": True,
     "workday_urls": ["https://novartis.wd3.myworkdayjobs.com/Novartis_Careers"],
     "max_age_days": 30,
     "auto_crawl": True,

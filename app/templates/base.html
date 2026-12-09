@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ app_name }}{% endblock %}</title>
+<link rel="preload" href="/static/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/fonts.css">
 <link rel="stylesheet" href="/static/style.css">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%231f5fbf'/><circle cx='16' cy='16' r='7' fill='none' stroke='white' stroke-width='3'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%230f2a3d'/><circle cx='16' cy='16' r='9' fill='none' stroke='%238fe3c0' stroke-width='2'/><circle cx='16' cy='16' r='3' fill='%238fe3c0'/></svg>">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="/">◎ {{ app_name }}</a>
+  <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#163a54"/><circle cx="16" cy="16" r="9" fill="none" stroke="#8fe3c0" stroke-width="2"/><circle cx="16" cy="16" r="3" fill="#8fe3c0"/></svg>{{ app_name }}</a>
   {% if user %}
   <nav>
     <a href="/jobs" class="{{ 'on' if request.url.path.startswith('/jobs') }}">Stellen</a>
@@ -19,7 +21,7 @@
     {% if user.is_admin %}<a href="/admin" class="{{ 'on' if request.url.path.startswith('/admin') }}">Admin</a>{% endif %}
   </nav>
   <form method="post" action="/logout" class="logout">
-    <span class="muted small">{{ user.email }}</span>
+    <span class="who">{{ user.email }}</span>
     <button class="link">Abmelden</button>
   </form>
   {% endif %}

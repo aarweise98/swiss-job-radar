@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block title %}{{ job.title }} – {{ app_name }}{% endblock %}
 {% block content %}
-<p><a href="/jobs">← Alle Stellen</a></p>
+<a class="backlink" href="/jobs">Alle Stellen</a>
 <div class="detail">
   <section class="card">
     <h1>{{ job.title }}</h1>
-    <p class="jmeta"><b>{{ job.company }}</b> · {{ job.location_text }}
-      {% if uj.distance_km is not none %} · {{ uj.distance_km|round|int }} km Luftlinie{% endif %}
-      {% if job.posted_at %} · veröffentlicht {{ job.posted_at|date }}{% endif %}</p>
+    <p class="jmeta"><b>{{ job.company }}</b><span>{{ job.location_text }}</span>
+      {% if uj.distance_km is not none %}<span class="km">{{ uj.distance_km|round|int }} km Luftlinie</span>{% endif %}
+      {% if job.posted_at %}<span>veröffentlicht {{ job.posted_at|date }}</span>{% endif %}</p>
     <div class="actions">
-      {% if job.apply_url %}<a class="btn primary" href="{{ job.apply_url }}" target="_blank" rel="noopener">Beim Arbeitgeber bewerben ↗</a>{% endif %}
-      {% if job.url %}<a class="btn" href="{{ job.url }}" target="_blank" rel="noopener">Inserat auf {{ source_labels.get(job.source, job.source) }} ↗</a>{% endif %}
+      {% if job.apply_url %}<a class="btn primary" href="{{ job.apply_url }}" target="_blank" rel="noopener">Beim Arbeitgeber bewerben</a>{% endif %}
+      {% if job.url %}<a class="btn" href="{{ job.url }}" target="_blank" rel="noopener">Inserat auf {{ source_labels.get(job.source, job.source) }}</a>{% endif %}
       <select class="status" onchange="setStatus({{ uj.id }}, this.value)">
         {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if uj.status==s }}>{{ s|capitalize }}</option>{% endfor %}
       </select>
@@ -24,10 +24,9 @@
     <section class="card">
       <h2>Passung</h2>
       <div class="scores">
-        <div class="score big {{ 'hi' if uj.fit >= 70 else 'mid' if uj.fit >= 50 else 'lo' }}"><b>{{ uj.fit|round|int }}%</b><span>Heuristik</span></div>
-        <div id="aiscore" class="score big {% if uj.ai_fit is not none %}{{ 'hi' if uj.ai_fit >= 70 else 'mid' if uj.ai_fit >= 50 else 'lo' }}{% else %}none{% endif %}">
-          <b>{{ (uj.ai_fit|round|int ~ '%') if uj.ai_fit is not none else '–' }}</b><span>KI</span></div>
-        <div class="score big none"><b id="prio">{{ uj.priority|round|int }}</b><span>Priorität</span></div>
+        <div class="gauge-col"><div class="gauge big {{ 'hi' if uj.fit >= 70 else 'mid' if uj.fit >= 50 else 'lo' }}" style="--p: {{ uj.fit|round|int }}"><b>{{ uj.fit|round|int }}</b></div><span>Profilabgleich</span></div>
+        <div class="gauge-col"><div id="aiscore" class="gauge big {% if uj.ai_fit is not none %}{{ 'hi' if uj.ai_fit >= 70 else 'mid' if uj.ai_fit >= 50 else 'lo' }}{% else %}none{% endif %}" style="--p: {{ (uj.ai_fit or 0)|round|int }}"><b>{{ (uj.ai_fit|round|int) if uj.ai_fit is not none else '–' }}</b></div><span>KI-Bewertung</span></div>
+        <div class="gauge-col"><div class="gauge big none"><b id="prio">{{ uj.priority|round|int }}</b></div><span>Priorität</span></div>
       </div>
       {% set d = uj.fit_details %}
       <dl class="kv small">

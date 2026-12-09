@@ -91,8 +91,9 @@ async function runAi(id, btn) {
   if (r.seniority) box.appendChild(el("p", "Stufe: " + r.seniority));
   if (r.pitch) box.appendChild(el("p", "Ansatz fürs Anschreiben: " + r.pitch));
   const s = document.getElementById("aiscore");
-  s.className = "score big " + (r.fit >= 70 ? "hi" : r.fit >= 50 ? "mid" : "lo");
-  s.querySelector("b").textContent = Math.round(r.fit) + "%";
+  s.className = "gauge big " + (r.fit >= 70 ? "hi" : r.fit >= 50 ? "mid" : "lo");
+  s.style.setProperty("--p", Math.round(r.fit));
+  s.querySelector("b").textContent = Math.round(r.fit);
   document.getElementById("prio").textContent = Math.round(j.priority);
 }
 

@@ -67,7 +67,9 @@
       <datalist id="modellist"></datalist></label>
     <div class="actions"><button type="button" onclick="loadModels(this)">Modelle laden</button>
       <button type="button" onclick="testAi(this)">Verbindung testen</button></div>
-    <label>OpenAI-kompatible Basis-URL (optional)<input name="openai_base_url" value="{{ cfg.openai_base_url }}" placeholder="https://api.openai.com/v1"></label>
+    <label>Eigene Basis-URL (optional)
+      <input name="base_url" value="{{ cfg.base_url or cfg.openai_base_url }}" placeholder="leer = direkt bei Anthropic bzw. OpenAI">
+      <span class="muted small">Für Claude über Azure AI Foundry: Anbieter „Anthropic“, URL <code>https://&lt;ressource&gt;.services.ai.azure.com/anthropic/v1</code>, als Modell den Deployment-Namen und den Azure-Key eintragen.</span></label>
     <label>Nach jeder Suche die besten … neuen Stellen automatisch per KI bewerten
       <input type="number" name="auto_ai_top_n" value="{{ cfg.auto_ai_top_n }}" min="0" max="30"></label>
     <div class="actions"><button class="primary">Speichern</button>

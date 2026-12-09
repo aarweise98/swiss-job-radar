@@ -14,8 +14,8 @@
 <div class="flash info">Lade zuerst unter <a href="/profile">Profil &amp; CV</a> deinen Lebenslauf hoch und prüfe in den <a href="/settings">Einstellungen</a> Wohnort, Umkreis und Suchbegriffe.</div>
 {% endif %}
 {% if last_task and last_task.status != 'running' %}
-<p class="muted small">Letzte Aufgabe: {{ last_task.kind }} · {{ last_task.started_at|date }} {{ last_task.started_at.strftime('%H:%M') }} UTC ·
-  {% if last_task.status == 'error' %}<span class="bad">Fehler</span>{% else %}{{ (last_task.log or '').split('\n')[-1][9:] }}{% endif %}</p>
+<p class="muted small status-line">{{ {'crawl':'Letzte Suche','ai':'Letzte KI-Bewertung','rescore':'Letzte Neubewertung'}.get(last_task.kind, 'Letzte Aufgabe') }} am {{ last_task.started_at|date }}:
+  {% if last_task.status == 'error' %}<span class="bad">mit Fehler beendet</span>{% else %}{{ (last_task.log or '').split('\n')[-1][9:] }}{% endif %}</p>
 {% endif %}
 
 <form class="filters" method="get" action="/jobs">
@@ -45,20 +45,21 @@
   <button>Filtern</button>
 </form>
 
-<div class="joblist">
+{% if items %}<div class="joblist">
 {% for uj, others in items %}
   {% set j = uj.job %}
   {% set f = uj.ai_fit if uj.ai_fit is not none else uj.fit %}
   <article class="job {{ 'dim' if uj.status in ('abgesagt','ausgeblendet') }}">
-    <div class="score {{ 'hi' if f >= 70 else 'mid' if f >= 50 else 'lo' }}" title="{{ 'KI-Bewertung' if uj.ai_fit is not none else 'Heuristik' }}">
-      <b>{{ f|round|int }}%</b><span>{{ 'KI' if uj.ai_fit is not none else 'Fit' }}</span>
+    <div class="gauge-col" title="{{ 'Fit laut KI-Bewertung' if uj.ai_fit is not none else 'Fit laut Profilabgleich' }}">
+      <div class="gauge {{ 'hi' if f >= 70 else 'mid' if f >= 50 else 'lo' }}" style="--p: {{ f|round|int }}"><b>{{ f|round|int }}</b></div>
+      <span>{{ 'KI-Fit' if uj.ai_fit is not none else 'Fit %' }}</span>
     </div>
     <div class="jmain">
       <a class="jtitle" href="/jobs/{{ uj.id }}">{{ j.title or '(ohne Titel)' }}</a>
       <div class="jmeta">
-        <b>{{ j.company }}</b> · {{ j.location_text }}
-        {% if uj.distance_km is not none %} · <span class="{{ 'bad' if uj.distance_km > cfg.max_radius_km else '' }}">{{ uj.distance_km|round|int }} km</span>{% endif %}
-        {% if j.posted_at %} · {{ j.posted_at|date }}{% endif %}
+        <b>{{ j.company }}</b><span>{{ j.location_text }}</span>
+        {% if uj.distance_km is not none %}<span class="km {{ 'far' if uj.distance_km > cfg.max_radius_km else '' }}">{{ uj.distance_km|round|int }} km entfernt</span>{% endif %}
+        {% if j.posted_at %}<span>seit {{ j.posted_at|date }}</span>{% endif %}
       </div>
       <div class="tags">
         <span class="tag src">{{ source_labels.get(j.source, j.source) }}</span>
@@ -70,20 +71,21 @@
       </div>
     </div>
     <div class="jside">
-      <div class="prio" title="Priorität = Fit × Entfernungsfaktor">Prio {{ uj.priority|round|int }}</div>
+      <div class="prio" title="Priorität = Fit, gewichtet nach Entfernung">Priorität <b>{{ uj.priority|round|int }}</b></div>
       <select class="status" onchange="setStatus({{ uj.id }}, this.value)">
         {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if uj.status==s }}>{{ s|capitalize }}</option>{% endfor %}
       </select>
       <div class="links">
-        {% if j.apply_url %}<a href="{{ j.apply_url }}" target="_blank" rel="noopener">Arbeitgeber ↗</a>{% endif %}
-        {% if j.url and j.url != j.apply_url %}<a href="{{ j.url }}" target="_blank" rel="noopener">Inserat ↗</a>{% endif %}
+        {% if j.apply_url %}<a href="{{ j.apply_url }}" target="_blank" rel="noopener">Zum Arbeitgeber</a>{% endif %}
+        {% if j.url and j.url != j.apply_url %}<a href="{{ j.url }}" target="_blank" rel="noopener">Inserat</a>{% endif %}
       </div>
     </div>
   </article>
-{% else %}
-  <p class="empty">Keine Stellen für diese Filter. {% if has_cv %}Starte eine Suche mit „Jetzt suchen“.{% endif %}</p>
 {% endfor %}
 </div>
+{% else %}
+<div class="joblist"><p class="empty">Keine Stellen für diese Filter. {% if has_cv %}Starte eine Suche mit „Jetzt suchen“ oder lockere die Filter.{% else %}Lade zuerst deinen Lebenslauf hoch.{% endif %}</p></div>
+{% endif %}
 
 {% if pages > 1 %}
 <nav class="pager">

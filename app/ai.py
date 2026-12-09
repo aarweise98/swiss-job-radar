@@ -13,8 +13,12 @@ class AIError(Exception):
     pass
 
 
-def _openai_base(cfg: dict) -> str:
-    return (cfg.get("openai_base_url") or OPENAI_URL).rstrip("/")
+def _base(cfg: dict) -> str:
+    """Own base URL if set (e.g. Azure AI Foundry: https://<resource>.services.ai.azure.com/anthropic/v1)."""
+    own = (cfg.get("base_url") or cfg.get("openai_base_url") or "").strip().rstrip("/")
+    if own:
+        return own
+    return ANTHROPIC_URL if cfg.get("ai_provider", "anthropic") == "anthropic" else OPENAI_URL
 
 
 def complete(cfg: dict, api_key: str, system: str, prompt: str, max_tokens: int = 2000) -> str:
@@ -26,7 +30,7 @@ def complete(cfg: dict, api_key: str, system: str, prompt: str, max_tokens: int 
         raise AIError("Kein Modell gewählt (Einstellungen → KI → Modelle laden).")
     try:
         if provider == "anthropic":
-            r = httpx.post(f"{ANTHROPIC_URL}/messages", timeout=180, headers={
+            r = httpx.post(f"{_base(cfg)}/messages", timeout=180, headers={
                 "x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json",
             }, json={"model": model, "max_tokens": max_tokens, "system": system,
                      "messages": [{"role": "user", "content": prompt}]})
@@ -34,7 +38,7 @@ def complete(cfg: dict, api_key: str, system: str, prompt: str, max_tokens: int 
                 raise AIError(_err(r))
             data = r.json()
             return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
-        r = httpx.post(f"{_openai_base(cfg)}/chat/completions", timeout=180, headers={
+        r = httpx.post(f"{_base(cfg)}/chat/completions", timeout=180, headers={
             "Authorization": f"Bearer {api_key}", "content-type": "application/json",
         }, json={"model": model, "messages": [{"role": "system", "content": system},
                                                {"role": "user", "content": prompt}]})
@@ -59,17 +63,19 @@ def list_models(cfg: dict, api_key: str) -> list[str]:
         raise AIError("Bitte zuerst einen API-Key speichern.")
     try:
         if cfg.get("ai_provider", "anthropic") == "anthropic":
-            r = httpx.get(f"{ANTHROPIC_URL}/models", params={"limit": 100}, timeout=30,
+            r = httpx.get(f"{_base(cfg)}/models", params={"limit": 100}, timeout=30,
                           headers={"x-api-key": api_key, "anthropic-version": "2023-06-01"})
         else:
-            r = httpx.get(f"{_openai_base(cfg)}/models", timeout=30,
+            r = httpx.get(f"{_base(cfg)}/models", timeout=30,
                           headers={"Authorization": f"Bearer {api_key}"})
     except httpx.HTTPError as e:
         raise AIError(f"Verbindung fehlgeschlagen: {e}") from e
+    if r.status_code == 404:
+        raise AIError("Dieser Anbieter bietet keine Modellliste an. Trag den Modell- bzw. Deployment-Namen direkt ein.")
     if r.status_code != 200:
         raise AIError(_err(r))
     ids = [m.get("id") for m in r.json().get("data", []) if m.get("id")]
-    if cfg.get("ai_provider") == "openai" and not cfg.get("openai_base_url"):
+    if cfg.get("ai_provider") == "openai" and _base(cfg) == OPENAI_URL:
         ids = [i for i in ids if re.match(r"(gpt|o\d|chatgpt)", i) and not re.search(
             r"(audio|realtime|tts|transcribe|image|embedding|search|instruct)", i)]
     return sorted(ids, reverse=True)

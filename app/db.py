@@ -50,6 +50,7 @@ DEFAULT_SETTINGS: dict = {
     "ai_provider": "anthropic",  # anthropic | openai
     "ai_model": "claude-sonnet-5-5",
     "openai_base_url": "",
+    "base_url": "",
     "auto_ai_top_n": 0,
     # letter header
     "full_name": "",

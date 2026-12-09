@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ app_name }}{% endblock %}</title>
 <link rel="preload" href="/static/fonts/schibsted-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/fonts.css">
 <link rel="stylesheet" href="/static/auth.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%230f2a3d'/><circle cx='16' cy='16' r='9' fill='none' stroke='%238fe3c0' stroke-width='2'/><circle cx='16' cy='16' r='3' fill='%238fe3c0'/></svg>">
 </head>
 <body class="auth">
 <div class="split">
   <section class="scope">
-    <svg class="radar" viewBox="-420 -420 840 840" role="img" aria-label="Radarbild der Region Basel mit Stellen in Basel, Allschwil, Muttenz, Liestal, Lörrach und weiteren Orten">
+    <svg class="radar" viewBox="-420 -420 840 840" role="img" aria-label="Radarbild rund um {{ radar.name }} mit Orten im Umkreis von {{ radar.rings[1].label }}">
       <defs>
         <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stop-color="#8fe3c0" stop-opacity="0"/>
@@ -23,59 +24,40 @@
         </radialGradient>
       </defs>
 
-      <!-- the Rhine -->
-      <path class="rhine" d="M 340 34 L 162.8 19.7 L 117.8 3.1 L 90.8 3.1 L 59.2 14.4 L 32.2 4.4 L 11.9 -1.6 L 3.8 -3.6 L -0.3 -16.9 L -6.1 -33.6 L -17.4 -67 L -26.4 -107 L -30.9 -160.4 L -38 -260 L -44 -400"/>
-
-      <!-- distance rings: 10, 25, 60 km -->
-      <circle class="ring" r="60"/>
-      <circle class="ring" r="150"/>
-      <circle class="ring outer" r="360"/>
+      <path class="rhine" d="{{ radar.rhine }}"/>
+      <circle class="ring" r="{{ radar.rings[0].r }}"/>
+      <circle class="ring outer" r="{{ radar.rings[1].r }}"/>
       <line class="axis" x1="-400" y1="0" x2="400" y2="0"/>
       <line class="axis" x1="0" y1="-400" x2="0" y2="400"/>
-      <text class="km" x="6" y="166">25 km</text>
+      {% for r in radar.rings %}<text class="km" x="{{ r.lx }}" y="{{ r.ly }}" text-anchor="{{ r.anchor }}">{{ r.label }}</text>{% endfor %}
 
-      <!-- postings: closer = brighter -->
       <g class="hits">
-        <circle cx="-23.7" cy="5.9" r="6"/>
-        <circle cx="25.4" cy="24.5" r="5"/>
-        <circle cx="1.1" cy="44.1" r="5"/>
-        <circle cx="14.7" cy="-22.6" r="4"/>
-        <circle cx="-12.9" cy="-20.3" r="4"/>
-        <circle cx="32.9" cy="-37" r="5"/>
-        <circle cx="61.2" cy="13.3" r="6" class="far1"/>
-        <circle cx="65.7" cy="50.4" r="5" class="far1"/>
-        <circle cx="92.7" cy="3.3" r="4" class="far1"/>
-        <circle cx="67.1" cy="75.9" r="5" class="far1"/>
-        <circle cx="-40.2" cy="91.9" r="4" class="far1"/>
-        <circle cx="-113.9" cy="-127.6" r="5" class="far2"/>
-        <circle cx="205.4" cy="111.5" r="5" class="far2"/>
-        <circle cx="290" cy="-60" r="4" class="far3"/>
-        <circle cx="-250" cy="160" r="4" class="far3"/>
+        {% for d in radar.dots %}<circle cx="{{ d.x }}" cy="{{ d.y }}" r="{{ d.r }}" opacity="{{ d.o }}"/>
+        {% endfor %}
       </g>
       <g class="places">
-        <text x="40" y="-44">Lörrach</text>
-        <text x="74" y="58">Liestal</text>
-        <text x="100" y="-6">Rheinfelden</text>
-        <text x="-106" y="-136">Mulhouse</text>
-        <text x="213" y="120">Aarau</text>
+        {% for l in radar.labels %}<text x="{{ l.x + 9 }}" y="{{ l.y - 9 }}">{{ l.name }}</text>
+        {% endfor %}
       </g>
 
-      <!-- the sweep -->
       <g class="sweep">
         <path d="M 0 0 L 400 0 A 400 400 0 0 0 306.4 -257.1 Z" fill="url(#beam)"/>
         <line x1="0" y1="0" x2="400" y2="0" class="edge"/>
       </g>
       <circle r="420" fill="url(#fade)"/>
 
-      <!-- Basel -->
+      {% if radar.swiss %}
       <g class="home">
         <rect x="-11" y="-11" width="22" height="22" rx="3"/>
         <path d="M -2.5 -7 h 5 v 4.5 h 4.5 v 5 h -4.5 v 4.5 h -5 v -4.5 h -4.5 v -5 h 4.5 z"/>
       </g>
-      <text class="city" x="-60" y="31">Basel</text>
+      {% else %}
+      <g class="home-dot"><circle r="13"/><circle r="5"/></g>
+      {% endif %}
+      <text class="city" x="16" y="34">{{ radar.name }}</text>
     </svg>
     <div class="pitch">
-      <h1>Stellen im Dreiländereck, sortiert nach Passung und Weg.</h1>
+      <h1>{{ radar.headline }}</h1>
       <p>JobRadar sucht auf jobs.ch, LinkedIn und direkt bei Arbeitgebern, vergleicht jede Stelle mit deinem Lebenslauf und hilft dir beim Anschreiben.</p>
     </div>
   </section>

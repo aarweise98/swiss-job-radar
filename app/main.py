@@ -15,7 +15,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import ai, config, security
+from . import ai, config, radar, security
 from .crawler import TASKS, ai_evaluate_one, cleanup_stale_tasks, home_coords, scheduled_check, score_user_job, user_profile
 from .db import DEFAULT_SETTINGS, Document, Job, TaskRun, User, UserJob, get_db, init_db, utcnow
 from .geo import geocode
@@ -114,6 +114,18 @@ def render(request: Request, name: str, user: User | None = None, **ctx):
     return templates.TemplateResponse(request, name, {"user": user, "flashes": msgs, "running": running, **ctx})
 
 
+def remember_home(resp, user: User):
+    """Let the sign-in page show this user's area next time (signed cookie, no personal data beyond the town)."""
+    cfg = user.cfg()
+    if cfg.get("home_lat") is None or cfg.get("home_lon") is None:
+        return resp
+    name = re.sub(r"^\d{4,5}\s+", "", cfg.get("home_location") or "").strip() or "Zuhause"
+    resp.set_cookie(radar.COOKIE, radar.cookie_value(name, cfg["home_lat"], cfg["home_lon"],
+                                                     cfg.get("ideal_radius_km", 25), cfg.get("max_radius_km", 120)),
+                    max_age=60 * 60 * 24 * 365, httponly=True, samesite="lax", secure=config.COOKIE_SECURE)
+    return resp
+
+
 def _lines(text: str) -> list[str]:
     return [l.strip() for l in re.split(r"[\n;]", text or "") if l.strip()]
 
@@ -136,7 +148,8 @@ def _registration_open(db) -> bool:
 
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, db=Depends(get_db)):
-    return render(request, "login.html", can_register=_registration_open(db))
+    return render(request, "login.html", can_register=_registration_open(db),
+                  radar=radar.build(radar.from_cookie(request.cookies.get(radar.COOKIE))))
 
 
 @app.post("/login")
@@ -147,7 +160,7 @@ def login(request: Request, email: str = Form(...), password: str = Form(...), d
         return RedirectResponse("/login", status_code=303)
     request.session.clear()
     request.session["uid"] = user.id
-    return RedirectResponse("/jobs", status_code=303)
+    return remember_home(RedirectResponse("/jobs", status_code=303), user)
 
 
 @app.post("/logout")
@@ -161,7 +174,8 @@ def register_page(request: Request, db=Depends(get_db)):
     if not _registration_open(db):
         flash(request, "Registrierung ist deaktiviert.", "error")
         return RedirectResponse("/login", status_code=303)
-    return render(request, "register.html", need_code=bool(config.INVITE_CODE) and db.scalar(select(func.count(User.id))) > 0)
+    return render(request, "register.html", need_code=bool(config.INVITE_CODE) and db.scalar(select(func.count(User.id))) > 0,
+                  radar=radar.build(radar.from_cookie(request.cookies.get(radar.COOKIE))))
 
 
 @app.post("/register")
@@ -587,19 +601,23 @@ async def settings_save(request: Request, user: User = Depends(current_user), db
     db.commit()
     TASKS.start(user.id, "rescore")
     flash(request, "Einstellungen gespeichert. Stellen werden neu bewertet.")
-    return RedirectResponse("/settings", status_code=303)
+    return remember_home(RedirectResponse("/settings", status_code=303), user)
 
 
 @app.post("/settings/ai")
 def settings_ai(request: Request, ai_provider: str = Form("anthropic"), ai_model: str = Form(""),
-                api_key: str = Form(""), openai_base_url: str = Form(""), auto_ai_top_n: int = Form(0),
+                api_key: str = Form(""), base_url: str = Form(""), auto_ai_top_n: int = Form(0),
                 remove_key: str = Form(""), user: User = Depends(current_user), db=Depends(get_db)):
     s = dict(user.settings or {})
     if ai_provider not in ("anthropic", "openai"):
         ai_provider = "anthropic"
     if ai_provider != s.get("ai_provider", "anthropic") and not api_key.strip():
         flash(request, "Anbieter gewechselt – bitte den passenden API-Key eintragen.", "error")
-    s.update(ai_provider=ai_provider, ai_model=ai_model.strip(), openai_base_url=openai_base_url.strip(),
+    base_url = base_url.strip()
+    if base_url and not base_url.startswith("https://"):
+        flash(request, "Die Basis-URL muss mit https:// beginnen.", "error")
+        base_url = ""
+    s.update(ai_provider=ai_provider, ai_model=ai_model.strip(), base_url=base_url, openai_base_url="",
              auto_ai_top_n=max(0, min(30, auto_ai_top_n)))
     user.settings = s
     if remove_key:

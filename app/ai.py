@@ -208,6 +208,7 @@ Aufgabe: Schreibe ein vollständiges Anschreiben für diese Stelle.
 - Ehrlich mit Lücken: nichts behaupten, was das Profil nicht hergibt.
 - Länge des Haupttexts: 250–380 Wörter.
 - Keine Platzhalter in eckigen Klammern.
+- Keine Gedankenstriche (– oder —) im Text; stattdessen Komma, Punkt oder Doppelpunkt.
 {('- Stilvorgaben der Person: ' + style) if style else ''}
 {('- Zusätzliche Hinweise für dieses Anschreiben: ' + extra) if extra.strip() else ''}
 
@@ -216,4 +217,5 @@ Gib nur den Brieftext zurück, ohne Kommentar davor oder danach."""
     text = complete(cfg, api_key, LETTER_SYSTEM, prompt, max_tokens=24000, model=model, effort=effort).strip()
     if lang == "de" and swiss:
         text = text.replace("ß", "ss")
+    text = re.sub(r"\s+[–—]\s+", ", ", text)    # dashes read as AI-written
     return text

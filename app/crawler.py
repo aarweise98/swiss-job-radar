@@ -204,6 +204,7 @@ def crawl_user(user_id: int, logf) -> dict:
         user = db.get(User, user_id)
         user.last_crawl_at = utcnow()
         db.commit()
+        rescore_user(user_id)   # bring older postings up to the current scoring too
         logf(f"Fertig: {stats['found']} Treffer, {stats['relevant']} relevant, "
              f"{stats['details']} Details geladen, {new_count} neu.")
 

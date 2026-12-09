@@ -115,7 +115,8 @@ def required_years(text: str) -> int | None:
 
 
 _GENERIC = {"lead", "manager", "senior", "director", "specialist", "consultant", "officer", "expert",
-            "associate", "principal", "global", "junior", "team", "management", "owner"}
+            "associate", "principal", "global", "junior", "team", "management", "owner", "business",
+            "head", "development", "digital", "international", "regional"}
 
 
 def _wsum(tokens) -> float:
@@ -212,7 +213,9 @@ def compute_fit(job_title: str, job_text: str, profile_text: str, cfg: dict,
         s_score *= 0.75
 
     if has_desc:
-        base = 0.45 * coverage + 0.30 * t_score + 0.25 * d_score
+        base = 0.40 * coverage + 0.35 * t_score + 0.25 * d_score
+        if t_score < 0.35:      # the role itself is something else (e.g. sales, engineering)
+            base *= 0.7
     else:  # only a title is known (e.g. some list-only sources)
         base = 0.10 * 0.5 + 0.65 * t_score + 0.25 * d_score
     fit = 100 * base * (0.5 + 0.5 * s_score)

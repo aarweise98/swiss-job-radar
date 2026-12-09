@@ -115,6 +115,14 @@ async function saveLetter(id) {
   if (j.error) alert(j.error); else flashInline("Anschreiben gespeichert");
 }
 
+async function downloadLetter(id, ext) {
+  const text = document.getElementById("letter").value;
+  if (!text.trim()) { alert("Erzeuge oder schreibe zuerst ein Anschreiben."); return; }
+  const j = await post(`/jobs/${id}/letter/save`, { text });   // download exactly what is on screen
+  if (j.error) { alert(j.error); return; }
+  window.location.href = `/jobs/${id}/letter.${ext}`;
+}
+
 async function copyLetter() {
   await navigator.clipboard.writeText(document.getElementById("letter").value);
   flashInline("In die Zwischenablage kopiert");

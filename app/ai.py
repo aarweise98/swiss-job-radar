@@ -194,14 +194,15 @@ def write_letter(cfg: dict, api_key: str, job, cv_text: str, linkedin_text: str,
 
 {_job_block(job)}
 
-Absenderblock (unverändert übernehmen, leer lassen falls leer):
-{sender or '(keine Angaben – Absenderblock weglassen)'}
+Absender (steht bereits im Briefkopf, NICHT im Text wiederholen):
+{sender or '(keine Angaben)'}
 
 Datum: {date_str}
 
 Aufgabe: Schreibe ein vollständiges Anschreiben für diese Stelle.
 - {lang_rules}
-- Aufbau: Absender, Empfänger (Firma, Ort), Ort/Datum, Betreffzeile, Anrede, 3–4 Absätze, Grussformel, Name.
+- Aufbau: Empfänger (Firma, Ort), Ort/Datum, Betreffzeile, Anrede, 3–4 Absätze, Grussformel, Name. Kein Absenderblock.
+- Zwischen diesen Teilen jeweils eine Leerzeile.
 - Anrede: Wenn in der Ausschreibung eine Kontaktperson genannt ist, diese namentlich; sonst neutrale Anrede.
 - Erster Absatz: kein "hiermit bewerbe ich mich"; direkt einsteigen mit dem stärksten Bezug zur Stelle.
 - Mittelteil: 2–3 Anforderungen der Stelle aufgreifen und je mit konkreter Erfahrung aus dem Profil belegen.

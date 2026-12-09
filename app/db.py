@@ -64,6 +64,7 @@ DEFAULT_SETTINGS: dict = {
     "linkedin_url": "",
     "profile_notes": "",
     "letter_style": "",
+    "letter_color": "#1F5C99",
 }
 
 
@@ -144,6 +145,7 @@ class UserJob(Base):
     ai_fit: Mapped[float | None] = mapped_column(Float, nullable=True)
     ai_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="neu")
+    status_history: Mapped[list] = mapped_column(JSON, default=list)
     notes: Mapped[str] = mapped_column(Text, default="")
     letter_text: Mapped[str] = mapped_column(Text, default="")
     letter_lang: Mapped[str] = mapped_column(String(5), default="")
@@ -197,6 +199,11 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    # light-weight migrations for columns added after the first release
+    with engine.begin() as con:
+        cols = {r[1] for r in con.exec_driver_sql("PRAGMA table_info(user_jobs)")}
+        if "status_history" not in cols:
+            con.exec_driver_sql("ALTER TABLE user_jobs ADD COLUMN status_history JSON DEFAULT '[]'")
 
 
 def get_db():

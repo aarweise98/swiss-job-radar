@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Übersicht – {{ app_name }}{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <h1>Übersicht</h1>
+  <div class="actions">
+    {% if alle %}<a class="btn" href="/overview">Nur gesichtete Stellen</a>
+    {% else %}<a class="btn" href="/overview?alle=1">Auch ungesichtete Stellen zeigen</a>{% endif %}
+  </div>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><b>{{ k.applied }}</b><span>Bewerbungen</span></div>
+  <div class="kpi"><b>{{ k.interviews }}</b><span>Interviews{% if k.interview_rate is not none %} · {{ k.interview_rate }} % der Bewerbungen{% endif %}</span></div>
+  <div class="kpi"><b>{{ k.offers }}</b><span>Angebote</span></div>
+  <div class="kpi"><b>{{ k.waiting }}</b><span>warten auf Antwort oder laufen noch</span></div>
+  <div class="kpi"><b>{{ k.rejections }}</b><span>Absagen</span></div>
+</div>
+
+<section class="card">
+  <h2>Verlauf deiner Bewerbungen</h2>
+  {% if svg %}
+    <div class="sankey-wrap">{{ svg|safe }}</div>
+    <p class="muted small">Die Breite jedes Bandes entspricht der Zahl der Stellen. Fahre über ein Band für die genaue Zahl.
+      Den Status einer Stelle setzt du in der Stellenliste oder auf der Detailseite.</p>
+  {% else %}
+    <p class="empty">Noch keine gesichteten Stellen. Markiere Stellen als „interessant“, „beworben“ usw., dann entsteht hier dein Verlauf.</p>
+  {% endif %}
+</section>
+
+{% if links %}
+<section class="card">
+  <h2>Als Tabelle</h2>
+  <table class="docs">
+    <thead><tr><th>Von</th><th>Nach</th><th class="num-col">Stellen</th></tr></thead>
+    <tbody>{% for (a, b), v in links %}<tr><td>{{ nodes[a][0] }}</td><td>{{ nodes[b][0] }}</td><td class="num-col">{{ v }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if applied %}
+<section class="card">
+  <h2>Laufende Bewerbungen</h2>
+  <table class="docs">
+    <thead><tr><th>Stelle</th><th>Firma</th><th>Status</th><th>Seit</th></tr></thead>
+    <tbody>{% for uj in applied %}<tr>
+      <td><a href="/jobs/{{ uj.id }}">{{ uj.job.title }}</a></td><td>{{ uj.job.company }}</td>
+      <td>{{ uj.status|capitalize }}</td><td>{{ uj.updated_at|date }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

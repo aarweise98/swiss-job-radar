@@ -70,9 +70,10 @@
       {% endif %}
       <textarea id="letter" rows="22" placeholder="Hier erscheint das Anschreiben. Du kannst es bearbeiten und speichern.">{{ uj.letter_text }}</textarea>
       <div class="actions">
+        <button class="primary" onclick="downloadLetter({{ uj.id }}, 'pdf')">Als PDF herunterladen</button>
+        <button onclick="downloadLetter({{ uj.id }}, 'docx')">Als Word</button>
         <button onclick="saveLetter({{ uj.id }})">Speichern</button>
         <button onclick="copyLetter()">Kopieren</button>
-        <a class="btn" href="/jobs/{{ uj.id }}/letter.docx">Als Word (.docx)</a>
       </div>
     </section>
 

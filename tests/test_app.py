@@ -134,6 +134,15 @@ def test_flow(client, monkeypatch):
     assert calls == [("claude-sonnet-5-5", ""), ("claude-opus-5-5", "high")]  # eval vs. letter defaults
     r = client.get("/jobs/1/letter.docx")
     assert r.status_code == 200 and r.content[:2] == b"PK"
+    r = client.get("/jobs/1/letter.pdf")
+    assert r.status_code == 200 and r.content[:4] == b"%PDF"
+
+    # status history → overview
+    for st in ("beworben", "interview"):
+        client.post("/jobs/1/status", headers=H, data={"status": st})
+    r = client.get("/overview")
+    assert r.status_code == 200 and "Verlauf deiner Bewerbungen" in r.text and "<svg" in r.text
+    assert "Interview" in r.text
 
     # manual add by text
     r = client.post("/jobs/add", headers=H, data={"title": "Head of PMO", "company": "Roche", "location": "Kaiseraugst",

@@ -12,3 +12,4 @@ argon2-cffi==25.1.0
 cryptography==50.0.1
 apscheduler==3.11.3
 itsdangerous==2.2.0
+reportlab==5.0.1

@@ -15,6 +15,7 @@
   {% if user %}
   <nav>
     <a href="/jobs" class="{{ 'on' if request.url.path.startswith('/jobs') }}">Stellen</a>
+    <a href="/overview" class="{{ 'on' if request.url.path.startswith('/overview') }}">Übersicht</a>
     <a href="/profile" class="{{ 'on' if request.url.path.startswith('/profile') }}">Profil &amp; CV</a>
     <a href="/settings" class="{{ 'on' if request.url.path.startswith('/settings') }}">Einstellungen</a>
     <a href="/sources" class="{{ 'on' if request.url.path.startswith('/sources') }}">Quellen</a>

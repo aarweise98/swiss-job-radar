@@ -67,6 +67,7 @@
       </div>
       <label>LinkedIn-Profil (Link)<input name="linkedin_url" type="url" value="{{ cfg.linkedin_url }}" placeholder="https://www.linkedin.com/in/…"></label>
       <label>Zusatzinfos zum Profil<textarea name="profile_notes" rows="4" placeholder="z. B. Kündigungsfrist, Verfügbarkeit, Grenzgänger G-Bewilligung, Gehaltsvorstellung, Schwerpunkte">{{ cfg.profile_notes }}</textarea></label>
+      <label class="check">Farbe des Briefkopfs <input type="color" name="letter_color" value="{{ cfg.letter_color or '#1F5C99' }}" style="width:56px;height:36px;padding:2px"></label>
       <label>Stilvorgaben fürs Anschreiben<textarea name="letter_style" rows="3" placeholder="z. B. sachlich, keine Superlative, max. eine Seite, Du-Form bei Start-ups">{{ cfg.letter_style }}</textarea></label>
       <button class="primary">Speichern</button>
     </form>

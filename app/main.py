@@ -29,7 +29,7 @@ from .textutil import detect_language, extract_text, norm
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("jobradar")
 BASE_DIR = Path(__file__).parent
-STATUSES = ["neu", "interessant", "beworben", "interview", "abgesagt", "ausgeblendet"]
+STATUSES = ["neu", "interessant", "beworben", "interview", "angebot", "abgesagt", "ausgeblendet"]
 SOURCE_RANK = {"workday": 0, "jobsch": 1, "arbeitsagentur": 2, "adzuna": 3, "linkedin": 4, "manuell": 0}
 
 
@@ -309,6 +309,12 @@ def job_status(uj_id: int, status: str = Form(...), notes: str | None = Form(Non
     uj = _own_uj(db, user, uj_id)
     if status not in STATUSES:
         raise HTTPException(400, "Unbekannter Status")
+    if status != uj.status:
+        hist = list(uj.status_history or [])
+        if not hist and uj.status != "neu":
+            hist.append({"s": uj.status, "at": None})
+        hist.append({"s": status, "at": utcnow().isoformat(timespec="seconds")})
+        uj.status_history = hist
     uj.status = status
     if notes is not None:
         uj.notes = notes[:5000]
@@ -352,23 +358,38 @@ def job_letter_save(uj_id: int, text: str = Form(""), user: User = Depends(curre
     return {"ok": True}
 
 
-@app.get("/jobs/{uj_id}/letter.docx")
-def job_letter_docx(uj_id: int, user: User = Depends(current_user), db=Depends(get_db)):
-    import docx
-    from docx.shared import Pt
+@app.get("/jobs/{uj_id}/letter.{ext}")
+def job_letter_file(uj_id: int, ext: str, user: User = Depends(current_user), db=Depends(get_db)):
+    from . import letter
     uj = _own_uj(db, user, uj_id)
-    d = docx.Document()
-    st = d.styles["Normal"]
-    st.font.name = "Calibri"
-    st.font.size = Pt(11)
-    for para in (uj.letter_text or "").split("\n"):
-        d.add_paragraph(para)
-    buf = io.BytesIO()
-    d.save(buf)
-    buf.seek(0)
-    name = re.sub(r"[^A-Za-z0-9]+", "_", f"Anschreiben_{uj.job.company}_{uj.job.title}")[:80] + ".docx"
-    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    if not (uj.letter_text or "").strip():
+        raise HTTPException(404, "Noch kein Anschreiben gespeichert.")
+    cfg = user.cfg()
+    if ext == "pdf":
+        data, mime = letter.build_pdf(uj.letter_text, cfg), "application/pdf"
+    elif ext == "docx":
+        data = letter.build_docx(uj.letter_text, cfg)
+        mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    else:
+        raise HTTPException(404)
+    name = letter.filename(cfg, uj.job.company, ext)
+    return StreamingResponse(io.BytesIO(data), media_type=mime,
                              headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/overview", response_class=HTMLResponse)
+def overview(request: Request, alle: int = 0, user: User = Depends(current_user), db=Depends(get_db)):
+    from . import funnel
+    rows = db.execute(select(UserJob.status_history, UserJob.status, UserJob.id)
+                      .where(UserJob.user_id == user.id)).all()
+    links, totals = funnel.flows([(h, s) for h, s, _ in rows], include_unseen=bool(alle))
+    _, all_totals = funnel.flows([(h, s) for h, s, _ in rows], include_unseen=True)
+    applied = db.scalars(select(UserJob).where(UserJob.user_id == user.id,
+                                               UserJob.status.in_(["beworben", "interview", "angebot"]))
+                         .order_by(UserJob.updated_at.desc())).all()
+    return render(request, "overview.html", user, svg=funnel.render_svg(links, totals),
+                  k=funnel.kpis(all_totals), totals=totals, nodes=funnel.NODES, alle=bool(alle),
+                  links=sorted(links.items(), key=lambda kv: -kv[1]), applied=applied)
 
 
 @app.post("/jobs/add")
@@ -549,6 +570,7 @@ def doc_download(doc_id: int, user: User = Depends(current_user), db=Depends(get
 @app.post("/profile/personal")
 def profile_personal(request: Request, full_name: str = Form(""), address: str = Form(""), phone: str = Form(""),
                      email: str = Form(""), linkedin_url: str = Form(""), profile_notes: str = Form(""),
+                     letter_color: str = Form("#1F5C99"),
                      letter_style: str = Form(""), user: User = Depends(current_user), db=Depends(get_db)):
     s = dict(user.settings or {})
     li = linkedin_url.strip()
@@ -556,7 +578,8 @@ def profile_personal(request: Request, full_name: str = Form(""), address: str =
         flash(request, "Der LinkedIn-Link sollte mit https://www.linkedin.com/in/… beginnen.", "error")
         li = s.get("linkedin_url", "")
     s.update(full_name=full_name.strip(), address=address.strip(), phone=phone.strip(), email=email.strip(),
-             linkedin_url=li, profile_notes=profile_notes.strip()[:5000], letter_style=letter_style.strip()[:2000])
+             linkedin_url=li, profile_notes=profile_notes.strip()[:5000], letter_style=letter_style.strip()[:2000],
+             letter_color=letter_color if re.fullmatch(r"#[0-9a-fA-F]{6}", letter_color or "") else "#1F5C99")
     user.settings = s
     db.commit()
     flash(request, "Profil gespeichert.")

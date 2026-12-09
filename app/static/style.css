@@ -208,3 +208,17 @@ dialog h2, dialog h3 { margin-top: 0; }
 details.danger { margin-top: 1.4rem; }
 details.danger summary { color: var(--lo); cursor: pointer; font-weight: 560; }
 .testout { margin-top: .35rem; max-width: 580px; overflow-wrap: anywhere; }
+
+/* ---- overview ---- */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .8rem; margin-bottom: 1.2rem; }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: .9rem 1.1rem; }
+.kpi b { display: block; font-size: 1.9rem; font-weight: 720; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.kpi span { color: var(--muted); font-size: .88rem; }
+.sankey-wrap { overflow-x: auto; }
+.sankey { width: 100%; min-width: 720px; height: auto; display: block; }
+.sankey .link { stroke-opacity: .32; transition: stroke-opacity .15s; }
+.sankey .link:hover { stroke-opacity: .6; }
+.sankey text { font-size: 13px; fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.sankey .val { font-weight: 700; font-variant-numeric: tabular-nums; }
+.sankey .node rect { stroke: var(--surface); stroke-width: 1; }
+.num-col { text-align: right; font-variant-numeric: tabular-nums; }

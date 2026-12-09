@@ -1,0 +1,33 @@
+# JobRadar behind the Traefik proxy of Hostinger's Docker Manager.
+# Values come from .env (see .env.example).
+services:
+  jobradar:
+    image: ${IMAGE:-ghcr.io/OWNER/jobradar:latest}
+    container_name: jobradar
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - jobradar-data:/data
+    networks:
+      - traefik-proxy
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:-traefik-proxy}
+      - traefik.http.routers.jobradar.rule=Host(`${DOMAIN}`)
+      - traefik.http.routers.jobradar.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.jobradar.tls=true
+      - traefik.http.routers.jobradar.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.services.jobradar.loadbalancer.server.port=8000
+      - traefik.http.middlewares.jobradar-headers.headers.stsSeconds=31536000
+      - traefik.http.middlewares.jobradar-headers.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.jobradar-headers.headers.frameDeny=true
+      - traefik.http.middlewares.jobradar-headers.headers.referrerPolicy=same-origin
+      - traefik.http.routers.jobradar.middlewares=jobradar-headers
+
+volumes:
+  jobradar-data:
+
+networks:
+  traefik-proxy:
+    name: ${TRAEFIK_NETWORK:-traefik-proxy}
+    external: true

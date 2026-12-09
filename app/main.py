@@ -1,0 +1,741 @@
+"""JobRadar – FastAPI application."""
+import io
+import logging
+import re
+import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlencode, urlparse
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import func, select
+from starlette.middleware.sessions import SessionMiddleware
+
+from . import ai, config, security
+from .crawler import TASKS, ai_evaluate_one, cleanup_stale_tasks, home_coords, scheduled_check, score_user_job, user_profile
+from .db import DEFAULT_SETTINGS, Document, Job, TaskRun, User, UserJob, get_db, init_db, utcnow
+from .geo import geocode
+from .scoring import profile_skills
+from .sources import SOURCE_LABELS, SOURCES
+from .sources.adzuna import AdzunaSource
+from .sources.base import JobStub, SourceBlocked
+from .sources.workday import parse_workday_url
+from .textutil import detect_language, extract_text, norm
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("jobradar")
+BASE_DIR = Path(__file__).parent
+STATUSES = ["neu", "interessant", "beworben", "interview", "abgesagt", "ausgeblendet"]
+SOURCE_RANK = {"workday": 0, "jobsch": 1, "arbeitsagentur": 2, "adzuna": 3, "linkedin": 4, "manuell": 0}
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    cleanup_stale_tasks()
+    sched = None
+    if config.SCHEDULER_ENABLED:
+        from apscheduler.schedulers.background import BackgroundScheduler
+        sched = BackgroundScheduler(daemon=True)
+        from datetime import timedelta
+        sched.add_job(scheduled_check, "interval", minutes=config.SCHEDULER_CHECK_MINUTES,
+                      next_run_time=datetime.now() + timedelta(minutes=2), id="auto-crawl",
+                      max_instances=1, coalesce=True)
+        sched.start()
+    yield
+    if sched:
+        sched.shutdown(wait=False)
+
+
+app = FastAPI(title=config.APP_NAME, lifespan=lifespan, docs_url=None, redoc_url=None)
+app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="jobradar_session",
+                   max_age=60 * 60 * 24 * 30, same_site="lax", https_only=config.COOKIE_SECURE)
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+templates = Jinja2Templates(directory=BASE_DIR / "templates")
+templates.env.globals.update(app_name=config.APP_NAME, source_labels=SOURCE_LABELS, statuses=STATUSES)
+
+
+def _fmt_date(d):
+    return d.strftime("%d.%m.%Y") if d else ""
+
+
+templates.env.filters["date"] = _fmt_date
+
+
+# ------------------------------------------------------------ middleware ---
+
+@app.middleware("http")
+async def same_origin_post(request: Request, call_next):
+    """CSRF protection: state-changing requests must come from our own pages."""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+        origin = request.headers.get("origin") or request.headers.get("referer") or ""
+        if not origin or urlparse(origin).netloc != host:
+            return JSONResponse({"error": "Ungültige Herkunft der Anfrage."}, status_code=403)
+    return await call_next(request)
+
+
+class LoginRequired(Exception):
+    pass
+
+
+@app.exception_handler(LoginRequired)
+async def _login_required(request: Request, _exc):
+    if request.headers.get("accept", "").startswith("application/json") or request.url.path.startswith("/api"):
+        return JSONResponse({"error": "Nicht angemeldet."}, status_code=401)
+    return RedirectResponse("/login", status_code=303)
+
+
+def current_user(request: Request, db=Depends(get_db)) -> User:
+    uid = request.session.get("uid")
+    user = db.get(User, uid) if uid else None
+    if not user:
+        raise LoginRequired()
+    return user
+
+
+def admin_user(user: User = Depends(current_user)) -> User:
+    if not user.is_admin:
+        raise HTTPException(403, "Nur für Admins.")
+    return user
+
+
+def flash(request: Request, msg: str, kind: str = "ok") -> None:
+    request.session.setdefault("flash", []).append([kind, msg])
+
+
+def render(request: Request, name: str, user: User | None = None, **ctx):
+    msgs = request.session.pop("flash", [])
+    running = TASKS.running_task(user.id) if user else None
+    return templates.TemplateResponse(request, name, {"user": user, "flashes": msgs, "running": running, **ctx})
+
+
+def _lines(text: str) -> list[str]:
+    return [l.strip() for l in re.split(r"[\n;]", text or "") if l.strip()]
+
+
+# ----------------------------------------------------------------- auth ---
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
+
+
+@app.get("/")
+def index(request: Request):
+    return RedirectResponse("/jobs" if request.session.get("uid") else "/login", status_code=303)
+
+
+def _registration_open(db) -> bool:
+    return config.ALLOW_REGISTRATION or db.scalar(select(func.count(User.id))) == 0
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, db=Depends(get_db)):
+    return render(request, "login.html", can_register=_registration_open(db))
+
+
+@app.post("/login")
+def login(request: Request, email: str = Form(...), password: str = Form(...), db=Depends(get_db)):
+    user = db.scalar(select(User).where(User.email == email.strip().lower()))
+    if not user or not security.verify_password(password, user.password_hash):
+        flash(request, "E-Mail oder Passwort falsch.", "error")
+        return RedirectResponse("/login", status_code=303)
+    request.session.clear()
+    request.session["uid"] = user.id
+    return RedirectResponse("/jobs", status_code=303)
+
+
+@app.post("/logout")
+def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/login", status_code=303)
+
+
+@app.get("/register", response_class=HTMLResponse)
+def register_page(request: Request, db=Depends(get_db)):
+    if not _registration_open(db):
+        flash(request, "Registrierung ist deaktiviert.", "error")
+        return RedirectResponse("/login", status_code=303)
+    return render(request, "register.html", need_code=bool(config.INVITE_CODE) and db.scalar(select(func.count(User.id))) > 0)
+
+
+@app.post("/register")
+def register(request: Request, email: str = Form(...), password: str = Form(...), password2: str = Form(...),
+             invite: str = Form(""), db=Depends(get_db)):
+    if not _registration_open(db):
+        return RedirectResponse("/login", status_code=303)
+    first = db.scalar(select(func.count(User.id))) == 0
+    email = email.strip().lower()
+    err = None
+    if config.INVITE_CODE and not first and invite.strip() != config.INVITE_CODE:
+        err = "Einladungscode ist falsch."
+    elif not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        err = "Bitte eine gültige E-Mail-Adresse angeben."
+    elif len(password) < 10:
+        err = "Das Passwort braucht mindestens 10 Zeichen."
+    elif password != password2:
+        err = "Die Passwörter stimmen nicht überein."
+    elif db.scalar(select(User).where(User.email == email)):
+        err = "Diese E-Mail ist bereits registriert."
+    if err:
+        flash(request, err, "error")
+        return RedirectResponse("/register", status_code=303)
+    s = dict(DEFAULT_SETTINGS)
+    s["email"] = email
+    user = User(email=email, password_hash=security.hash_password(password), is_admin=first, settings=s)
+    db.add(user)
+    db.commit()
+    request.session.clear()
+    request.session["uid"] = user.id
+    flash(request, "Willkommen! Lade als Erstes deinen Lebenslauf hoch und prüfe die Einstellungen.")
+    return RedirectResponse("/profile", status_code=303)
+
+
+# ----------------------------------------------------------------- jobs ---
+
+def _dedupe_key(job: Job) -> str:
+    t = norm(job.title)
+    t = re.sub(r"\(.*?\)|\d+\s*-?\s*\d*\s*%|\b[mwfdx]\s*/\s*[mwfdx](\s*/\s*[mwfdx])?\b|\ball genders\b", " ", t)
+    t = re.sub(r"[^a-z0-9]+", " ", t).strip()
+    c = re.sub(r"\b(ag|gmbh|sa|ltd|inc|group|holding|schweiz|switzerland|suisse)\b", " ", norm(job.company))
+    c = re.sub(r"[^a-z0-9]+", " ", c).strip().split(" ")[0] if c.strip() else ""
+    return f"{t}|{c}"
+
+
+@app.get("/jobs", response_class=HTMLResponse)
+def jobs_page(request: Request, user: User = Depends(current_user), db=Depends(get_db),
+              q: str = "", min_fit: int = 0, max_km: int | None = None, status: str = "aktiv",
+              source: str = "", sort: str = "priority", lang: str = "ok", page: int = 1):
+    cfg = user.cfg()
+    if max_km is None:
+        max_km = int(cfg.get("max_radius_km", 120))
+    stmt = select(UserJob).join(Job).where(UserJob.user_id == user.id)
+    if status == "aktiv":
+        stmt = stmt.where(UserJob.status.notin_(["ausgeblendet", "abgesagt"]))
+    elif status in STATUSES:
+        stmt = stmt.where(UserJob.status == status)
+    if source:
+        stmt = stmt.where(Job.source == source)
+    if lang == "ok":
+        stmt = stmt.where(UserJob.language_ok.is_(True))
+    if min_fit:
+        stmt = stmt.where(func.coalesce(UserJob.ai_fit, UserJob.fit) >= min_fit)
+    if max_km:
+        stmt = stmt.where((UserJob.distance_km.is_(None)) | (UserJob.distance_km <= max_km))
+    if q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where((Job.title.ilike(like)) | (Job.company.ilike(like)) | (Job.location_text.ilike(like)))
+    order = {
+        "priority": UserJob.priority.desc(),
+        "fit": func.coalesce(UserJob.ai_fit, UserJob.fit).desc(),
+        "date": func.coalesce(Job.posted_at, UserJob.first_seen).desc(),
+        "distance": func.coalesce(UserJob.distance_km, 9999).asc(),
+    }.get(sort, UserJob.priority.desc())
+    rows = db.scalars(stmt.order_by(order)).all()
+
+    groups: dict[str, list[UserJob]] = {}
+    for uj in rows:
+        groups.setdefault(_dedupe_key(uj.job), []).append(uj)
+    items = []
+    for members in groups.values():
+        rep = sorted(members, key=lambda x: (SOURCE_RANK.get(x.job.source, 9), -x.priority))[0]
+        others = [m for m in members if m is not rep]
+        items.append((rep, others))
+    keyfn = {
+        "priority": lambda it: -it[0].priority,
+        "fit": lambda it: -(it[0].ai_fit if it[0].ai_fit is not None else it[0].fit),
+        "date": lambda it: -(it[0].job.posted_at or it[0].first_seen).timestamp(),
+        "distance": lambda it: it[0].distance_km if it[0].distance_km is not None else 9999,
+    }.get(sort)
+    if keyfn:
+        items.sort(key=keyfn)
+    per_page = 50
+    total = len(items)
+    pages = max(1, (total + per_page - 1) // per_page)
+    page = max(1, min(page, pages))
+    items = items[(page - 1) * per_page: page * per_page]
+
+    has_cv = db.scalar(select(Document.id).where(Document.user_id == user.id, Document.kind == "cv")) is not None
+    last = db.scalar(select(TaskRun).where(TaskRun.user_id == user.id).order_by(TaskRun.id.desc()).limit(1))
+    params = {"q": q, "min_fit": min_fit, "max_km": max_km, "status": status, "source": source,
+              "sort": sort, "lang": lang}
+    return render(request, "jobs.html", user, items=items, total=total, page=page, pages=pages,
+                  params=params, qs=lambda **kw: urlencode({**params, **kw}), has_cv=has_cv,
+                  has_key=bool(user.ai_key_enc), last_task=last, cfg=cfg)
+
+
+def _own_uj(db, user: User, uj_id: int) -> UserJob:
+    uj = db.get(UserJob, uj_id)
+    if not uj or uj.user_id != user.id:
+        raise HTTPException(404, "Stelle nicht gefunden.")
+    return uj
+
+
+@app.get("/jobs/{uj_id}", response_class=HTMLResponse)
+def job_detail(request: Request, uj_id: int, user: User = Depends(current_user), db=Depends(get_db)):
+    uj = _own_uj(db, user, uj_id)
+    job = uj.job
+    swiss_default = not re.search(r"\b(deutschland|germany)\b", norm(job.location_text)) and job.source != "arbeitsagentur"
+    lang_default = uj.letter_lang or ("de" if job.language == "de" else "en")
+    return render(request, "job.html", user, uj=uj, job=job, has_key=bool(user.ai_key_enc),
+                  swiss_default=swiss_default, lang_default=lang_default)
+
+
+@app.post("/jobs/{uj_id}/status")
+def job_status(uj_id: int, status: str = Form(...), notes: str | None = Form(None),
+               user: User = Depends(current_user), db=Depends(get_db)):
+    uj = _own_uj(db, user, uj_id)
+    if status not in STATUSES:
+        raise HTTPException(400, "Unbekannter Status")
+    uj.status = status
+    if notes is not None:
+        uj.notes = notes[:5000]
+    db.commit()
+    return {"ok": True, "status": uj.status}
+
+
+@app.post("/jobs/{uj_id}/ai")
+def job_ai(uj_id: int, user: User = Depends(current_user), db=Depends(get_db)):
+    uj = _own_uj(db, user, uj_id)
+    try:
+        res = ai_evaluate_one(db, user, uj)
+    except ai.AIError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"ok": True, "result": res, "priority": uj.priority}
+
+
+@app.post("/jobs/{uj_id}/letter")
+def job_letter(uj_id: int, lang: str = Form("de"), swiss: str = Form("1"), extra: str = Form(""),
+               user: User = Depends(current_user), db=Depends(get_db)):
+    uj = _own_uj(db, user, uj_id)
+    cv, li = user_profile(db, user)
+    if not cv.strip():
+        return JSONResponse({"error": "Bitte zuerst einen Lebenslauf hochladen."}, status_code=400)
+    try:
+        text = ai.write_letter(user.cfg(), security.decrypt(user.ai_key_enc), uj.job, cv, li,
+                               "de" if lang == "de" else "en", swiss == "1", extra)
+    except ai.AIError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    uj.letter_text = text
+    uj.letter_lang = lang
+    db.commit()
+    return {"ok": True, "text": text}
+
+
+@app.post("/jobs/{uj_id}/letter/save")
+def job_letter_save(uj_id: int, text: str = Form(""), user: User = Depends(current_user), db=Depends(get_db)):
+    uj = _own_uj(db, user, uj_id)
+    uj.letter_text = text[:30000]
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/jobs/{uj_id}/letter.docx")
+def job_letter_docx(uj_id: int, user: User = Depends(current_user), db=Depends(get_db)):
+    import docx
+    from docx.shared import Pt
+    uj = _own_uj(db, user, uj_id)
+    d = docx.Document()
+    st = d.styles["Normal"]
+    st.font.name = "Calibri"
+    st.font.size = Pt(11)
+    for para in (uj.letter_text or "").split("\n"):
+        d.add_paragraph(para)
+    buf = io.BytesIO()
+    d.save(buf)
+    buf.seek(0)
+    name = re.sub(r"[^A-Za-z0-9]+", "_", f"Anschreiben_{uj.job.company}_{uj.job.title}")[:80] + ".docx"
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.post("/jobs/add")
+def job_add(request: Request, url: str = Form(""), title: str = Form(""), company: str = Form(""),
+            location: str = Form(""), text: str = Form(""), user: User = Depends(current_user), db=Depends(get_db)):
+    """Add a posting manually – by link (jobs.ch, LinkedIn, Workday) or by pasted text."""
+    cfg = user.cfg()
+    url = url.strip()
+    stub = None
+    try:
+        if m := re.search(r"jobs\.ch/\w+/[\w-]+/detail/([0-9a-f-]{36})", url):
+            src = SOURCES["jobsch"](cfg)
+            stub = src.load_detail(JobStub("jobsch", m.group(1), f"https://www.jobs.ch/en/vacancies/detail/{m.group(1)}/"))
+        elif m := re.search(r"linkedin\.com/jobs/view/(?:[^/?]*-)?(\d{8,})", url):
+            src = SOURCES["linkedin"](cfg)
+            stub = src.load_detail(JobStub("linkedin", m.group(1), f"https://www.linkedin.com/jobs/view/{m.group(1)}/"))
+        elif parse_workday_url(url):
+            host, tenant, site = parse_workday_url(url)
+            path = urlparse(url).path
+            path = path[path.find("/job/"):] if "/job/" in path else ""
+            if path:
+                src = SOURCES["workday"](cfg)
+                stub = src.load_detail(JobStub("workday", f"{tenant}:{path}", url, apply_url=url,
+                                               company=tenant.capitalize(),
+                                               meta={"api": f"https://{host}/wday/cxs/{tenant}/{site}{path}"}))
+    except SourceBlocked as e:
+        flash(request, f"Konnte den Link nicht laden: {e}", "error")
+    except Exception as e:  # noqa: BLE001
+        flash(request, f"Konnte den Link nicht automatisch lesen ({type(e).__name__}). Text wird manuell übernommen.", "error")
+    if stub is None or not stub.title:
+        if not (title.strip() and (text.strip() or url)):
+            flash(request, "Bitte Titel und Beschreibung (oder einen lesbaren Link) angeben.", "error")
+            return RedirectResponse("/jobs", status_code=303)
+        stub = JobStub("manuell", uuid.uuid4().hex, url, title=title.strip(), company=company.strip(),
+                       location_text=location.strip(), description=text.strip(), apply_url=url,
+                       detail_loaded=True, posted_at=datetime.now())
+    else:
+        stub.title = title.strip() or stub.title
+        stub.company = company.strip() or stub.company
+        stub.location_text = location.strip() or stub.location_text
+        if text.strip() and not stub.description:
+            stub.description = text.strip()
+    from .crawler import _upsert_job
+    job = _upsert_job(db, stub)
+    db.flush()
+    uj = db.scalar(select(UserJob).where(UserJob.user_id == user.id, UserJob.job_id == job.id))
+    if not uj:
+        uj = UserJob(user_id=user.id, job_id=job.id, status="interessant")
+        db.add(uj)
+    uj.job = job
+    cv, li = user_profile(db, user)
+    profile = "\n".join([cv, li, cfg.get("profile_notes", "")])
+    score_user_job(uj, job, cfg, profile, profile_skills(profile, cfg), home_coords(user))
+    db.commit()
+    flash(request, "Stelle hinzugefügt.")
+    return RedirectResponse(f"/jobs/{uj.id}", status_code=303)
+
+
+# ---------------------------------------------------------------- tasks ---
+
+@app.post("/crawl")
+def crawl_start(user: User = Depends(current_user)):
+    tid = TASKS.start(user.id, "crawl")
+    return {"ok": tid is not None, "task": tid, "msg": None if tid else "Es läuft bereits eine Aufgabe."}
+
+
+@app.post("/ai-batch")
+def ai_batch_start(n: int = Form(10), user: User = Depends(current_user)):
+    if not user.ai_key_enc:
+        return JSONResponse({"error": "Kein API-Key hinterlegt."}, status_code=400)
+    tid = TASKS.start(user.id, "ai", max(1, min(50, n)))
+    return {"ok": tid is not None, "task": tid, "msg": None if tid else "Es läuft bereits eine Aufgabe."}
+
+
+@app.get("/tasks/latest")
+def task_latest(user: User = Depends(current_user), db=Depends(get_db)):
+    tr = db.scalar(select(TaskRun).where(TaskRun.user_id == user.id).order_by(TaskRun.id.desc()).limit(1))
+    if not tr:
+        return {"task": None}
+    return {"task": {"id": tr.id, "kind": tr.kind, "status": tr.status, "log": tr.log,
+                     "started": tr.started_at.isoformat(), "stats": tr.stats}}
+
+
+# -------------------------------------------------------------- profile ---
+
+@app.get("/profile", response_class=HTMLResponse)
+def profile_page(request: Request, user: User = Depends(current_user), db=Depends(get_db)):
+    docs = db.scalars(select(Document).where(Document.user_id == user.id).order_by(Document.uploaded_at.desc())).all()
+    cv, li = user_profile(db, user)
+    cfg = user.cfg()
+    skills = sorted(profile_skills("\n".join([cv, li, cfg.get("profile_notes", "")]), cfg))
+    return render(request, "profile.html", user, docs=docs, cfg=cfg, skills=skills)
+
+
+@app.post("/profile/upload")
+async def profile_upload(request: Request, kind: str = Form("cv"), label: str = Form(""),
+                         file: UploadFile = File(...), user: User = Depends(current_user), db=Depends(get_db)):
+    data = await file.read()
+    if len(data) > config.MAX_UPLOAD_MB * 1024 * 1024:
+        flash(request, f"Datei ist grösser als {config.MAX_UPLOAD_MB} MB.", "error")
+        return RedirectResponse("/profile", status_code=303)
+    fname = Path(file.filename or "upload").name
+    try:
+        text = extract_text(fname, data)
+    except Exception as e:  # noqa: BLE001
+        flash(request, f"Konnte die Datei nicht lesen: {e}", "error")
+        return RedirectResponse("/profile", status_code=303)
+    if len(text) < 100:
+        flash(request, "Aus der Datei liess sich kaum Text lesen (eingescannt?). Bitte den Text unten manuell prüfen.", "error")
+    kind = "linkedin" if kind == "linkedin" else "cv"
+    udir = config.UPLOAD_DIR / str(user.id)
+    udir.mkdir(parents=True, exist_ok=True)
+    path = udir / f"{uuid.uuid4().hex}{Path(fname).suffix.lower()}"
+    path.write_bytes(data)
+    if kind == "cv":  # new CV becomes the active one
+        for d in db.scalars(select(Document).where(Document.user_id == user.id, Document.kind == "cv")).all():
+            d.is_active = False
+    db.add(Document(user_id=user.id, kind=kind, label=label.strip() or fname, filename=fname,
+                    path=str(path), text=text, is_active=True))
+    db.commit()
+    TASKS.start(user.id, "rescore")
+    flash(request, "Hochgeladen. Bestehende Stellen werden im Hintergrund neu bewertet.")
+    return RedirectResponse("/profile", status_code=303)
+
+
+def _own_doc(db, user, doc_id) -> Document:
+    d = db.get(Document, doc_id)
+    if not d or d.user_id != user.id:
+        raise HTTPException(404)
+    return d
+
+
+@app.post("/profile/doc/{doc_id}/activate")
+def doc_activate(request: Request, doc_id: int, user: User = Depends(current_user), db=Depends(get_db)):
+    d = _own_doc(db, user, doc_id)
+    if d.kind == "cv":
+        for o in db.scalars(select(Document).where(Document.user_id == user.id, Document.kind == "cv")).all():
+            o.is_active = False
+        d.is_active = True
+    else:
+        d.is_active = not d.is_active
+    db.commit()
+    TASKS.start(user.id, "rescore")
+    return RedirectResponse("/profile", status_code=303)
+
+
+@app.post("/profile/doc/{doc_id}/delete")
+def doc_delete(request: Request, doc_id: int, user: User = Depends(current_user), db=Depends(get_db)):
+    d = _own_doc(db, user, doc_id)
+    try:
+        Path(d.path).unlink(missing_ok=True)
+    except OSError:
+        pass
+    db.delete(d)
+    db.commit()
+    flash(request, "Dokument gelöscht.")
+    return RedirectResponse("/profile", status_code=303)
+
+
+@app.post("/profile/doc/{doc_id}/text")
+def doc_text(request: Request, doc_id: int, text: str = Form(""), user: User = Depends(current_user), db=Depends(get_db)):
+    d = _own_doc(db, user, doc_id)
+    d.text = text[:100000]
+    db.commit()
+    TASKS.start(user.id, "rescore")
+    flash(request, "Text gespeichert.")
+    return RedirectResponse("/profile", status_code=303)
+
+
+@app.get("/profile/doc/{doc_id}/download")
+def doc_download(doc_id: int, user: User = Depends(current_user), db=Depends(get_db)):
+    d = _own_doc(db, user, doc_id)
+    if not d.path or not Path(d.path).exists():
+        raise HTTPException(404)
+    return FileResponse(d.path, filename=d.filename)
+
+
+@app.post("/profile/personal")
+def profile_personal(request: Request, full_name: str = Form(""), address: str = Form(""), phone: str = Form(""),
+                     email: str = Form(""), linkedin_url: str = Form(""), profile_notes: str = Form(""),
+                     letter_style: str = Form(""), user: User = Depends(current_user), db=Depends(get_db)):
+    s = dict(user.settings or {})
+    li = linkedin_url.strip()
+    if li and not re.match(r"https?://([a-z]{2,3}\.)?linkedin\.com/", li):
+        flash(request, "Der LinkedIn-Link sollte mit https://www.linkedin.com/in/… beginnen.", "error")
+        li = s.get("linkedin_url", "")
+    s.update(full_name=full_name.strip(), address=address.strip(), phone=phone.strip(), email=email.strip(),
+             linkedin_url=li, profile_notes=profile_notes.strip()[:5000], letter_style=letter_style.strip()[:2000])
+    user.settings = s
+    db.commit()
+    flash(request, "Profil gespeichert.")
+    return RedirectResponse("/profile", status_code=303)
+
+
+# ------------------------------------------------------------- settings ---
+
+@app.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request, user: User = Depends(current_user)):
+    cfg = user.cfg()
+    return render(request, "settings.html", user, cfg=cfg, key_mask=security.mask_key(security.decrypt(user.ai_key_enc)),
+                  adzuna=AdzunaSource.available())
+
+
+@app.post("/settings")
+async def settings_save(request: Request, user: User = Depends(current_user), db=Depends(get_db)):
+    form = await request.form()
+    s = dict(user.settings or {})
+    old_home = s.get("home_location")
+    s["home_location"] = str(form.get("home_location", "")).strip()
+    s["search_locations"] = _lines(str(form.get("search_locations", ""))) or [s["home_location"]]
+    for k in ("ideal_radius_km", "max_radius_km", "years_experience", "max_age_days", "crawl_interval_hours"):
+        try:
+            s[k] = max(0, int(float(str(form.get(k, DEFAULT_SETTINGS[k])))))
+        except ValueError:
+            s[k] = DEFAULT_SETTINGS[k]
+    s["crawl_interval_hours"] = max(3, s["crawl_interval_hours"])
+    s["languages"] = [l for l in ("de", "en", "fr", "it") if form.get(f"lang_{l}")] or ["de", "en"]
+    for k in ("search_terms", "target_roles", "extra_skills", "domains", "exclude_keywords", "workday_urls"):
+        s[k] = _lines(str(form.get(k, "")))
+    bad = [u for u in s["workday_urls"] if not parse_workday_url(u)]
+    if bad:
+        flash(request, "Diese Workday-Links wurden nicht erkannt und ignoriert: " + ", ".join(bad), "error")
+        s["workday_urls"] = [u for u in s["workday_urls"] if parse_workday_url(u)]
+    s["seniority"] = str(form.get("seniority", "senior"))
+    s["sources"] = {k: bool(form.get(f"src_{k}")) for k in SOURCES}
+    s["auto_crawl"] = bool(form.get("auto_crawl"))
+    if s["home_location"] != old_home or s.get("home_lat") is None:
+        c = geocode(s["home_location"])
+        s["home_lat"], s["home_lon"] = (c if c else (None, None))
+        if not c:
+            flash(request, f"Wohnort „{s['home_location']}“ wurde nicht gefunden – bitte genauer angeben (z. B. „79415 Bad Bellingen“).", "error")
+    user.settings = s
+    db.commit()
+    TASKS.start(user.id, "rescore")
+    flash(request, "Einstellungen gespeichert. Stellen werden neu bewertet.")
+    return RedirectResponse("/settings", status_code=303)
+
+
+@app.post("/settings/ai")
+def settings_ai(request: Request, ai_provider: str = Form("anthropic"), ai_model: str = Form(""),
+                api_key: str = Form(""), openai_base_url: str = Form(""), auto_ai_top_n: int = Form(0),
+                remove_key: str = Form(""), user: User = Depends(current_user), db=Depends(get_db)):
+    s = dict(user.settings or {})
+    if ai_provider not in ("anthropic", "openai"):
+        ai_provider = "anthropic"
+    if ai_provider != s.get("ai_provider", "anthropic") and not api_key.strip():
+        flash(request, "Anbieter gewechselt – bitte den passenden API-Key eintragen.", "error")
+    s.update(ai_provider=ai_provider, ai_model=ai_model.strip(), openai_base_url=openai_base_url.strip(),
+             auto_ai_top_n=max(0, min(30, auto_ai_top_n)))
+    user.settings = s
+    if remove_key:
+        user.ai_key_enc = None
+    elif api_key.strip():
+        user.ai_key_enc = security.encrypt(api_key.strip())
+    db.commit()
+    flash(request, "KI-Einstellungen gespeichert.")
+    return RedirectResponse("/settings#ki", status_code=303)
+
+
+@app.post("/settings/ai/models")
+def settings_ai_models(user: User = Depends(current_user)):
+    try:
+        return {"models": ai.list_models(user.cfg(), security.decrypt(user.ai_key_enc))}
+    except ai.AIError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.post("/settings/ai/test")
+def settings_ai_test(user: User = Depends(current_user)):
+    try:
+        out = ai.complete(user.cfg(), security.decrypt(user.ai_key_enc), "Antworte sehr knapp.",
+                          "Antworte nur mit: Verbindung ok", max_tokens=20)
+        return {"ok": True, "answer": out.strip()}
+    except ai.AIError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.post("/settings/password")
+def settings_password(request: Request, old: str = Form(...), new: str = Form(...), new2: str = Form(...),
+                      user: User = Depends(current_user), db=Depends(get_db)):
+    if not security.verify_password(old, user.password_hash):
+        flash(request, "Altes Passwort ist falsch.", "error")
+    elif len(new) < 10 or new != new2:
+        flash(request, "Neues Passwort: mind. 10 Zeichen, beide Eingaben gleich.", "error")
+    else:
+        user.password_hash = security.hash_password(new)
+        db.commit()
+        flash(request, "Passwort geändert.")
+    return RedirectResponse("/settings#konto", status_code=303)
+
+
+@app.post("/settings/delete-account")
+def delete_account(request: Request, confirm: str = Form(""), user: User = Depends(current_user), db=Depends(get_db)):
+    if confirm.strip().lower() != user.email:
+        flash(request, "Zum Löschen bitte die eigene E-Mail-Adresse eintippen.", "error")
+        return RedirectResponse("/settings#konto", status_code=303)
+    _delete_user(db, user)
+    request.session.clear()
+    return RedirectResponse("/login", status_code=303)
+
+
+def _delete_user(db, user: User) -> None:
+    import shutil
+    shutil.rmtree(config.UPLOAD_DIR / str(user.id), ignore_errors=True)
+    for m in (UserJob, Document, TaskRun):
+        for row in db.scalars(select(m).where(m.user_id == user.id)).all():
+            db.delete(row)
+    db.delete(user)
+    db.commit()
+
+
+# -------------------------------------------------------------- sources ---
+
+@app.get("/sources", response_class=HTMLResponse)
+def sources_page(request: Request, user: User = Depends(current_user), db=Depends(get_db)):
+    counts = dict(db.execute(select(Job.source, func.count(Job.id)).group_by(Job.source)).all())
+    return render(request, "sources.html", user, counts=counts, cfg=user.cfg(), adzuna=AdzunaSource.available())
+
+
+@app.post("/sources/test/{key}")
+def source_test(key: str, user: User = Depends(current_user)):
+    if key not in SOURCES:
+        raise HTTPException(404)
+    cfg = user.cfg()
+    if key == "adzuna" and not AdzunaSource.available():
+        return {"ok": False, "msg": "Nicht konfiguriert (ADZUNA_APP_ID/ADZUNA_APP_KEY fehlen)."}
+    if key == "workday" and not cfg.get("workday_urls"):
+        return {"ok": False, "msg": "Keine Workday-Links in den Einstellungen."}
+    src = SOURCES[key](cfg)
+    term = (cfg.get("search_terms") or ["PMO"])[0]
+    loc = (cfg.get("search_locations") or [cfg.get("home_location", "Basel")])[0]
+    try:
+        found = src.search(term, loc, pages=1)
+        sample = None
+        if found:
+            s = found[0]
+            if not s.detail_loaded:
+                src.load_detail(s)
+            sample = {"title": s.title, "company": s.company, "location": s.location_text,
+                      "description_chars": len(s.description or ""), "apply_url": s.apply_url, "url": s.url}
+        return {"ok": bool(found), "msg": f"{len(found)} Treffer für „{term}“", "sample": sample}
+    except SourceBlocked as e:
+        return {"ok": False, "msg": str(e)}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "msg": f"{type(e).__name__}: {e}"}
+    finally:
+        src.close()
+
+
+# ---------------------------------------------------------------- admin ---
+
+@app.get("/admin", response_class=HTMLResponse)
+def admin_page(request: Request, user: User = Depends(admin_user), db=Depends(get_db)):
+    users = db.scalars(select(User).order_by(User.id)).all()
+    counts = dict(db.execute(select(UserJob.user_id, func.count(UserJob.id)).group_by(UserJob.user_id)).all())
+    return render(request, "admin.html", user, users=users, counts=counts,
+                  allow_reg=config.ALLOW_REGISTRATION, invite=bool(config.INVITE_CODE))
+
+
+@app.post("/admin/user/{uid}/toggle-admin")
+def admin_toggle(request: Request, uid: int, user: User = Depends(admin_user), db=Depends(get_db)):
+    u = db.get(User, uid)
+    if u and u.id != user.id:
+        u.is_admin = not u.is_admin
+        db.commit()
+    return RedirectResponse("/admin", status_code=303)
+
+
+@app.post("/admin/user/{uid}/delete")
+def admin_delete(request: Request, uid: int, user: User = Depends(admin_user), db=Depends(get_db)):
+    u = db.get(User, uid)
+    if u and u.id != user.id:
+        _delete_user(db, u)
+        flash(request, f"Konto {u.email} gelöscht.")
+    return RedirectResponse("/admin", status_code=303)
+
+
+@app.post("/admin/user/{uid}/reset-password")
+def admin_reset(request: Request, uid: int, password: str = Form(...), user: User = Depends(admin_user), db=Depends(get_db)):
+    u = db.get(User, uid)
+    if u and len(password) >= 10:
+        u.password_hash = security.hash_password(password)
+        db.commit()
+        flash(request, f"Passwort für {u.email} gesetzt.")
+    else:
+        flash(request, "Passwort braucht mindestens 10 Zeichen.", "error")
+    return RedirectResponse("/admin", status_code=303)

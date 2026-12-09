@@ -1,0 +1,49 @@
+from app.db import DEFAULT_SETTINGS
+from app.scoring import compute_fit, distance_factor, priority, title_level, title_relevant
+
+CV = """Strategic Program & Analytics Leader with 8+ years establishing PMO governance frameworks, portfolio
+reporting and executive decision support in pharmaceutical, healthcare and public sector organizations.
+Steering committees, risk registers, stakeholder management. Power BI, Microsoft Fabric (DP-600), Databricks,
+Azure, SQL, Python, data governance, KPI scorecards, scenario modeling, Dynamics 365, Denodo. PSPO, PSM, Scrum."""
+
+GOOD = ("Associate Director PMO & Analytics", """You establish PMO governance, steering committees and portfolio
+reporting for our European pharma distribution. Build KPI dashboards in Power BI, manage risk registers and
+align stakeholders across commercial, supply and IT. 7+ years of experience in pharma program management.""")
+
+BAD = ("Senior Chemist Process Development", """Develop synthetic routes for small molecules in the lab.
+PhD in organic chemistry, 10+ years of experience in process chemistry, HPLC, NMR. Fluent French required.""")
+
+
+def cfg(**kw):
+    c = dict(DEFAULT_SETTINGS)
+    c.update(kw)
+    return c
+
+
+def test_good_beats_bad():
+    g, gd = compute_fit(*GOOD, CV, cfg(years_experience=8))
+    b, bd = compute_fit(*BAD, CV, cfg(years_experience=8))
+    assert g >= 70, gd
+    assert b < 35, bd
+    assert "Power BI" in gd["matched"] and "PMO" in gd["matched"]
+    assert bd["extra_languages"] == ["fr"]
+
+
+def test_title_level_and_relevance():
+    assert title_level("Associate Director, PMO") == 4
+    assert title_level("Senior Director Head of Data") == 6
+    assert title_level("Praktikum Data Analytics") == 0
+    c = cfg()
+    assert title_relevant("Lead PMO 100% (f/m/d)", c)
+    assert title_relevant("Senior Product Owner Advanced Analytics", c)
+    assert not title_relevant("Elektroinstallateur EFZ", c)
+    assert not title_relevant("Internship Data Analytics", c)
+
+
+def test_distance():
+    c = cfg(ideal_radius_km=25, max_radius_km=120)
+    assert distance_factor(10, c) == 1.0
+    assert 0.39 < distance_factor(119.9, c) < 0.41
+    assert distance_factor(None, c) == 0.7
+    assert priority(80, None, 10, c) > priority(80, None, 90, c)
+    assert priority(60, 90, 10, c) == 90.0

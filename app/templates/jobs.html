@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Stellen – {{ app_name }}{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <h1>Stellen <span class="muted">({{ total }})</span></h1>
+  <div class="actions">
+    <button class="primary" onclick="startCrawl()" {% if not has_cv %}title="Erst Lebenslauf hochladen" {% endif %}>Jetzt suchen</button>
+    {% if has_key %}<button onclick="startAiBatch()">Top 10 mit KI bewerten</button>{% endif %}
+    <button onclick="document.getElementById('adddlg').showModal()">Stelle hinzufügen</button>
+  </div>
+</div>
+
+{% if not has_cv %}
+<div class="flash info">Lade zuerst unter <a href="/profile">Profil &amp; CV</a> deinen Lebenslauf hoch und prüfe in den <a href="/settings">Einstellungen</a> Wohnort, Umkreis und Suchbegriffe.</div>
+{% endif %}
+{% if last_task and last_task.status != 'running' %}
+<p class="muted small">Letzte Aufgabe: {{ last_task.kind }} · {{ last_task.started_at|date }} {{ last_task.started_at.strftime('%H:%M') }} UTC ·
+  {% if last_task.status == 'error' %}<span class="bad">Fehler</span>{% else %}{{ (last_task.log or '').split('\n')[-1][9:] }}{% endif %}</p>
+{% endif %}
+
+<form class="filters" method="get" action="/jobs">
+  <input name="q" value="{{ params.q }}" placeholder="Titel, Firma, Ort …">
+  <label>Fit ≥ <input type="number" name="min_fit" value="{{ params.min_fit }}" min="0" max="100" step="5" class="num"></label>
+  <label>≤ <input type="number" name="max_km" value="{{ params.max_km }}" min="0" step="10" class="num"> km</label>
+  <select name="status">
+    <option value="aktiv" {{ 'selected' if params.status=='aktiv' }}>Aktiv</option>
+    <option value="alle" {{ 'selected' if params.status=='alle' }}>Alle</option>
+    {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if params.status==s }}>{{ s|capitalize }}</option>{% endfor %}
+  </select>
+  <select name="source">
+    <option value="">Alle Quellen</option>
+    {% for k, v in source_labels.items() %}<option value="{{ k }}" {{ 'selected' if params.source==k }}>{{ v }}</option>{% endfor %}
+    <option value="manuell" {{ 'selected' if params.source=='manuell' }}>Manuell</option>
+  </select>
+  <select name="lang">
+    <option value="ok" {{ 'selected' if params.lang=='ok' }}>Nur passende Sprache</option>
+    <option value="alle" {{ 'selected' if params.lang=='alle' }}>Alle Sprachen</option>
+  </select>
+  <select name="sort">
+    <option value="priority" {{ 'selected' if params.sort=='priority' }}>Priorität</option>
+    <option value="fit" {{ 'selected' if params.sort=='fit' }}>Fit</option>
+    <option value="date" {{ 'selected' if params.sort=='date' }}>Neueste</option>
+    <option value="distance" {{ 'selected' if params.sort=='distance' }}>Nächste</option>
+  </select>
+  <button>Filtern</button>
+</form>
+
+<div class="joblist">
+{% for uj, others in items %}
+  {% set j = uj.job %}
+  {% set f = uj.ai_fit if uj.ai_fit is not none else uj.fit %}
+  <article class="job {{ 'dim' if uj.status in ('abgesagt','ausgeblendet') }}">
+    <div class="score {{ 'hi' if f >= 70 else 'mid' if f >= 50 else 'lo' }}" title="{{ 'KI-Bewertung' if uj.ai_fit is not none else 'Heuristik' }}">
+      <b>{{ f|round|int }}%</b><span>{{ 'KI' if uj.ai_fit is not none else 'Fit' }}</span>
+    </div>
+    <div class="jmain">
+      <a class="jtitle" href="/jobs/{{ uj.id }}">{{ j.title or '(ohne Titel)' }}</a>
+      <div class="jmeta">
+        <b>{{ j.company }}</b> · {{ j.location_text }}
+        {% if uj.distance_km is not none %} · <span class="{{ 'bad' if uj.distance_km > cfg.max_radius_km else '' }}">{{ uj.distance_km|round|int }} km</span>{% endif %}
+        {% if j.posted_at %} · {{ j.posted_at|date }}{% endif %}
+      </div>
+      <div class="tags">
+        <span class="tag src">{{ source_labels.get(j.source, j.source) }}</span>
+        {% for o in others %}<a class="tag src alt" href="/jobs/{{ o.id }}">auch: {{ source_labels.get(o.job.source, o.job.source) }}</a>{% endfor %}
+        {% if j.language %}<span class="tag">{{ j.language|upper }}</span>{% endif %}
+        {% if not uj.language_ok %}<span class="tag warn">Sprache passt nicht</span>{% endif %}
+        {% if uj.fit_details.get('title_only') %}<span class="tag">nur Titel bekannt</span>{% endif %}
+        {% for s in uj.fit_details.get('matched', [])[:5] %}<span class="tag ok">{{ s }}</span>{% endfor %}
+      </div>
+    </div>
+    <div class="jside">
+      <div class="prio" title="Priorität = Fit × Entfernungsfaktor">Prio {{ uj.priority|round|int }}</div>
+      <select class="status" onchange="setStatus({{ uj.id }}, this.value)">
+        {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if uj.status==s }}>{{ s|capitalize }}</option>{% endfor %}
+      </select>
+      <div class="links">
+        {% if j.apply_url %}<a href="{{ j.apply_url }}" target="_blank" rel="noopener">Arbeitgeber ↗</a>{% endif %}
+        {% if j.url and j.url != j.apply_url %}<a href="{{ j.url }}" target="_blank" rel="noopener">Inserat ↗</a>{% endif %}
+      </div>
+    </div>
+  </article>
+{% else %}
+  <p class="empty">Keine Stellen für diese Filter. {% if has_cv %}Starte eine Suche mit „Jetzt suchen“.{% endif %}</p>
+{% endfor %}
+</div>
+
+{% if pages > 1 %}
+<nav class="pager">
+  {% if page > 1 %}<a href="/jobs?{{ qs(page=page-1) }}">← zurück</a>{% endif %}
+  <span>Seite {{ page }} / {{ pages }}</span>
+  {% if page < pages %}<a href="/jobs?{{ qs(page=page+1) }}">weiter →</a>{% endif %}
+</nav>
+{% endif %}
+
+<dialog id="adddlg" class="card">
+  <form method="post" action="/jobs/add" class="stack">
+    <h2>Stelle hinzufügen</h2>
+    <p class="muted small">Link von jobs.ch, LinkedIn oder einer Workday-Karriereseite genügt meist. Sonst Titel und Text einfügen.</p>
+    <label>Link<input name="url" type="url" placeholder="https://…"></label>
+    <label>Titel<input name="title"></label>
+    <div class="row2"><label>Firma<input name="company"></label><label>Ort<input name="location"></label></div>
+    <label>Stellentext<textarea name="text" rows="6"></textarea></label>
+    <div class="actions"><button class="primary">Hinzufügen</button>
+      <button type="button" onclick="this.closest('dialog').close()">Abbrechen</button></div>
+  </form>
+</dialog>
+{% endblock %}

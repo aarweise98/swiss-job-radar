@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen – {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Einstellungen</h1>
+<div class="grid2">
+<section class="card">
+  <h2>Suche</h2>
+  <form method="post" action="/settings" class="stack">
+    <label>Wohnort (für Entfernungen)
+      <input name="home_location" value="{{ cfg.home_location }}" required>
+      <span class="muted small">{% if cfg.home_lat is not none %}gefunden: {{ '%.4f'|format(cfg.home_lat) }}, {{ '%.4f'|format(cfg.home_lon) }}{% else %}noch nicht gefunden{% endif %}</span></label>
+    <label>Suchorte für die Portale (eine Zeile pro Ort)
+      <textarea name="search_locations" rows="2">{{ cfg.search_locations|join('\n') }}</textarea></label>
+    <div class="row2">
+      <label>Wunsch-Umkreis (km)<input type="number" name="ideal_radius_km" value="{{ cfg.ideal_radius_km }}" min="0"></label>
+      <label>Maximaler Umkreis (km)<input type="number" name="max_radius_km" value="{{ cfg.max_radius_km }}" min="5"></label>
+    </div>
+    <p class="muted small">Bis zum Wunsch-Umkreis zählt der Fit voll. Danach sinkt die Priorität bis zum maximalen Umkreis auf 40 %; weiter entfernte Stellen werden ausgeblendet.</p>
+    <fieldset><legend>Arbeitssprachen</legend>
+      {% for code, name in [('de','Deutsch'),('en','Englisch'),('fr','Französisch'),('it','Italienisch')] %}
+      <label class="check"><input type="checkbox" name="lang_{{ code }}" {{ 'checked' if code in cfg.languages }}> {{ name }}</label>
+      {% endfor %}
+    </fieldset>
+    <label>Suchbegriffe (eine Zeile pro Begriff)<textarea name="search_terms" rows="6">{{ cfg.search_terms|join('\n') }}</textarea></label>
+    <label>Zielrollen (für die Titel-Passung)<textarea name="target_roles" rows="5">{{ cfg.target_roles|join('\n') }}</textarea></label>
+    <label>Zusätzliche Kompetenzen<textarea name="extra_skills" rows="3" placeholder="falls im CV nicht erkannt">{{ cfg.extra_skills|join('\n') }}</textarea></label>
+    <label>Branchen-Schwerpunkt<textarea name="domains" rows="3">{{ cfg.domains|join('\n') }}</textarea>
+      <span class="muted small">bekannt: pharma, healthcare, public sector, finance, consulting</span></label>
+    <label>Ausschliessen, wenn Titel enthält<textarea name="exclude_keywords" rows="3">{{ cfg.exclude_keywords|join('\n') }}</textarea></label>
+    <div class="row2">
+      <label>Jahre Berufserfahrung<input type="number" name="years_experience" value="{{ cfg.years_experience }}" min="0"></label>
+      <label>Karrierestufe<select name="seniority">
+        {% for k, v in [('junior','Junior'),('mid','Professional'),('senior','Senior'),('lead','Lead / Manager'),('director','Director')] %}
+        <option value="{{ k }}" {{ 'selected' if cfg.seniority==k }}>{{ v }}</option>{% endfor %}</select></label>
+    </div>
+    <label>Maximales Alter der Inserate (Tage)<input type="number" name="max_age_days" value="{{ cfg.max_age_days }}" min="1" max="120"></label>
+    <fieldset><legend>Quellen</legend>
+      {% for k, v in source_labels.items() %}
+      <label class="check"><input type="checkbox" name="src_{{ k }}" {{ 'checked' if cfg.sources.get(k) }}> {{ v }}
+        {% if k=='adzuna' and not adzuna %}<span class="muted small">(vom Admin nicht konfiguriert)</span>{% endif %}</label>
+      {% endfor %}
+    </fieldset>
+    <label>Karriereseiten auf Workday (eine URL pro Zeile)
+      <textarea name="workday_urls" rows="4" placeholder="https://novartis.wd3.myworkdayjobs.com/Novartis_Careers">{{ cfg.workday_urls|join('\n') }}</textarea>
+      <span class="muted small">Öffne die Karriereseite eines Arbeitgebers; endet die Adresse auf myworkdayjobs.com/…, kopiere sie hierher.</span></label>
+    <div class="row2">
+      <label class="check"><input type="checkbox" name="auto_crawl" {{ 'checked' if cfg.auto_crawl }}> Automatisch suchen</label>
+      <label>alle … Stunden<input type="number" name="crawl_interval_hours" value="{{ cfg.crawl_interval_hours }}" min="3"></label>
+    </div>
+    <button class="primary">Speichern</button>
+  </form>
+</section>
+
+<div>
+<section class="card" id="ki">
+  <h2>KI (Claude oder OpenAI)</h2>
+  <p class="muted small">Für Bewertung und Anschreiben nutzt die App deinen eigenen API-Key. Ein Claude.ai- oder ChatGPT-Abo reicht dafür nicht –
+    den Key erstellst du unter console.anthropic.com bzw. platform.openai.com. Er wird verschlüsselt gespeichert und nur für deine Anfragen verwendet.</p>
+  <form method="post" action="/settings/ai" class="stack">
+    <label>Anbieter<select name="ai_provider" id="provider">
+      <option value="anthropic" {{ 'selected' if cfg.ai_provider=='anthropic' }}>Anthropic (Claude)</option>
+      <option value="openai" {{ 'selected' if cfg.ai_provider=='openai' }}>OpenAI (oder kompatibel)</option></select></label>
+    <label>API-Key {% if key_mask %}<span class="muted small">(gespeichert: {{ key_mask }})</span>{% endif %}
+      <input type="password" name="api_key" autocomplete="off" placeholder="{{ 'leer lassen = unverändert' if key_mask else 'sk-…' }}"></label>
+    <label>Modell
+      <input name="ai_model" id="aimodel" value="{{ cfg.ai_model }}" list="modellist" placeholder="z. B. claude-sonnet-5-5">
+      <datalist id="modellist"></datalist></label>
+    <div class="actions"><button type="button" onclick="loadModels(this)">Modelle laden</button>
+      <button type="button" onclick="testAi(this)">Verbindung testen</button></div>
+    <label>OpenAI-kompatible Basis-URL (optional)<input name="openai_base_url" value="{{ cfg.openai_base_url }}" placeholder="https://api.openai.com/v1"></label>
+    <label>Nach jeder Suche die besten … neuen Stellen automatisch per KI bewerten
+      <input type="number" name="auto_ai_top_n" value="{{ cfg.auto_ai_top_n }}" min="0" max="30"></label>
+    <div class="actions"><button class="primary">Speichern</button>
+      {% if key_mask %}<button name="remove_key" value="1" class="bad" onclick="return confirm('API-Key löschen?')">Key löschen</button>{% endif %}</div>
+    <p id="aimsg" class="small"></p>
+  </form>
+</section>
+
+<section class="card" id="konto">
+  <h2>Konto</h2>
+  <form method="post" action="/settings/password" class="stack">
+    <label>Altes Passwort<input type="password" name="old" required autocomplete="current-password"></label>
+    <label>Neues Passwort<input type="password" name="new" minlength="10" required autocomplete="new-password"></label>
+    <label>Wiederholen<input type="password" name="new2" minlength="10" required autocomplete="new-password"></label>
+    <button>Passwort ändern</button>
+  </form>
+  <details class="danger">
+    <summary>Konto löschen</summary>
+    <form method="post" action="/settings/delete-account" class="stack">
+      <p class="small">Löscht Konto, Dokumente, Bewertungen und Anschreiben endgültig. Zur Bestätigung E-Mail eintippen:</p>
+      <input name="confirm" placeholder="{{ user.email }}">
+      <button class="bad">Endgültig löschen</button>
+    </form>
+  </details>
+</section>
+</div>
+</div>
+{% endblock %}

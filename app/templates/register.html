@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Registrieren – {{ app_name }}{% endblock %}
+{% block content %}
+<div class="authbox card">
+  <h1>Konto anlegen</h1>
+  <form method="post" action="/register" class="stack">
+    <label>E-Mail<input type="email" name="email" required autofocus autocomplete="username"></label>
+    <label>Passwort (mind. 10 Zeichen)<input type="password" name="password" minlength="10" required autocomplete="new-password"></label>
+    <label>Passwort wiederholen<input type="password" name="password2" minlength="10" required autocomplete="new-password"></label>
+    {% if need_code %}<label>Einladungscode<input name="invite" required></label>{% endif %}
+    <button class="primary">Registrieren</button>
+  </form>
+  <p class="muted"><a href="/login">Zurück zur Anmeldung</a></p>
+</div>
+{% endblock %}

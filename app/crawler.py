@@ -1,0 +1,330 @@
+"""Crawl orchestration, scoring and background tasks."""
+import logging
+import threading
+import traceback
+from datetime import datetime, timedelta
+
+from sqlalchemy import select
+
+from . import ai, config, security
+from .db import Document, Job, SessionLocal, TaskRun, User, UserJob, utcnow
+from .geo import geocode, nearest_distance
+from .scoring import compute_fit, priority, profile_skills, title_relevant
+from .sources import SOURCE_LABELS, SOURCES
+from .sources.adzuna import AdzunaSource
+from .sources.base import JobStub, SourceBlocked
+from .textutil import detect_language, required_languages
+
+log = logging.getLogger("jobradar")
+
+
+# ---------------------------------------------------------------- profile ---
+
+def user_profile(db, user: User) -> tuple[str, str]:
+    docs = db.scalars(select(Document).where(Document.user_id == user.id, Document.is_active.is_(True))).all()
+    cv = "\n\n".join(d.text for d in docs if d.kind == "cv")
+    li = "\n\n".join(d.text for d in docs if d.kind == "linkedin")
+    return cv, li
+
+
+def home_coords(user: User) -> tuple[float, float] | None:
+    cfg = user.cfg()
+    if cfg.get("home_lat") is not None and cfg.get("home_lon") is not None:
+        return float(cfg["home_lat"]), float(cfg["home_lon"])
+    return geocode(cfg.get("home_location", ""))
+
+
+# ---------------------------------------------------------------- scoring ---
+
+def score_user_job(uj: UserJob, job: Job, cfg: dict, profile: str, pskills: set, home) -> None:
+    fit, details = compute_fit(job.title, job.description or "", profile, cfg, pskills)
+    coords = (job.lat, job.lon) if job.lat is not None and job.lon is not None else None
+    dist, _ = nearest_distance(job.location_text, home, coords)
+    langs = set(cfg.get("languages", ["de", "en"]))
+    lang = job.language or ""
+    extra = required_languages(f"{job.title}\n{job.description}") - langs
+    uj.language_ok = (not lang or lang in langs) and not extra
+    uj.fit = fit
+    uj.fit_details = details
+    uj.distance_km = round(dist, 1) if dist is not None else None
+    uj.priority = priority(fit, uj.ai_fit, uj.distance_km, cfg)
+    if not uj.language_ok:
+        uj.priority = round(uj.priority * 0.3, 1)
+
+
+def rescore_user(user_id: int, log_fn=None) -> int:
+    with SessionLocal() as db:
+        user = db.get(User, user_id)
+        cfg = user.cfg()
+        cv, li = user_profile(db, user)
+        profile = "\n".join([cv, li, cfg.get("profile_notes", "")])
+        pskills = profile_skills(profile, cfg)
+        home = home_coords(user)
+        rows = db.scalars(select(UserJob).where(UserJob.user_id == user_id)).all()
+        for i, uj in enumerate(rows):
+            score_user_job(uj, uj.job, cfg, profile, pskills, home)
+            if i % 50 == 49:
+                db.commit()
+                if log_fn:
+                    log_fn(f"{i + 1}/{len(rows)} Stellen neu bewertet")
+        db.commit()
+        return len(rows)
+
+
+# ------------------------------------------------------------------ crawl ---
+
+def _upsert_job(db, s: JobStub) -> Job:
+    job = db.scalar(select(Job).where(Job.source == s.source, Job.external_id == s.external_id))
+    if not job:
+        job = Job(source=s.source, external_id=s.external_id)
+        db.add(job)
+    job.url = s.url or job.url
+    job.apply_url = s.apply_url or job.apply_url or ""
+    job.title = (s.title or job.title or "")[:500]
+    job.company = (s.company or job.company or "")[:300]
+    job.location_text = (s.location_text or job.location_text or "")[:500]
+    if s.lat is not None and s.lon is not None:
+        job.lat, job.lon = float(s.lat), float(s.lon)
+    if s.description:
+        job.description = s.description
+        job.language = detect_language(s.description)
+    job.posted_at = s.posted_at or job.posted_at
+    job.detail_loaded = job.detail_loaded or s.detail_loaded
+    job.meta = {**(job.meta or {}), **(s.meta or {})}
+    job.fetched_at = utcnow()
+    return job
+
+
+def crawl_user(user_id: int, logf) -> dict:
+    stats = {"found": 0, "relevant": 0, "details": 0, "new": 0, "blocked": []}
+    with SessionLocal() as db:
+        user = db.get(User, user_id)
+        cfg = user.cfg()
+        home = home_coords(user)
+        if home is None:
+            logf("⚠ Wohnort konnte nicht gefunden werden – Entfernungen fehlen. Bitte in den Einstellungen prüfen.")
+        else:
+            cfg["home_lat"], cfg["home_lon"] = home
+        terms = [t for t in cfg.get("search_terms", []) if t.strip()]
+        locations = [l for l in cfg.get("search_locations", []) if l.strip()] or [cfg.get("home_location", "Basel")]
+        if not terms:
+            logf("Keine Suchbegriffe hinterlegt.")
+            return stats
+
+        enabled = [k for k, on in cfg.get("sources", {}).items() if on and k in SOURCES]
+        if "adzuna" in enabled and not AdzunaSource.available():
+            enabled.remove("adzuna")
+        if "workday" in enabled and not cfg.get("workday_urls"):
+            enabled.remove("workday")
+
+        stubs: dict[tuple[str, str], JobStub] = {}
+        sources = {}
+        for key in enabled:
+            src = SOURCES[key](cfg)
+            sources[key] = src
+            label = SOURCE_LABELS[key]
+            try:
+                for term in terms:
+                    locs = locations if key in ("jobsch", "linkedin") else locations[:1]
+                    for loc in locs:
+                        found = src.search(term, loc)
+                        for s in found:
+                            stubs.setdefault((s.source, s.external_id), s)
+                        logf(f"{label}: „{term}“{' in ' + loc if key in ('jobsch', 'linkedin') else ''} → {len(found)} Treffer")
+            except SourceBlocked as e:
+                stats["blocked"].append(key)
+                logf(f"⚠ {label}: {e}. Quelle für diesen Lauf gestoppt.")
+            except Exception as e:  # noqa: BLE001 – one broken source must not stop the run
+                logf(f"⚠ {label}: Fehler bei der Suche ({type(e).__name__}: {e})")
+                log.warning("search failed: %s", traceback.format_exc())
+
+        stats["found"] = len(stubs)
+        max_age = int(cfg.get("max_age_days", 30) or 30)
+        cutoff = datetime.now() - timedelta(days=max_age + 1)
+
+        cv, li = user_profile(db, user)
+        profile = "\n".join([cv, li, cfg.get("profile_notes", "")])
+        pskills = profile_skills(profile, cfg)
+        detail_budget = config.MAX_DETAILS_PER_RUN
+        blocked_detail: set[str] = set()
+        new_count = 0
+
+        for (skey, _), s in stubs.items():
+            if s.title and not title_relevant(s.title, cfg):
+                continue
+            if s.posted_at and s.posted_at < cutoff:
+                continue
+            existing = db.scalar(select(Job).where(Job.source == s.source, Job.external_id == s.external_id))
+            if not (existing and existing.detail_loaded) and not s.detail_loaded \
+                    and skey not in blocked_detail and detail_budget > 0:
+                try:
+                    sources[skey].load_detail(s)
+                    stats["details"] += 1
+                    detail_budget -= 1
+                except SourceBlocked as e:
+                    blocked_detail.add(skey)
+                    logf(f"⚠ {SOURCE_LABELS[skey]}: {e}. Details für diesen Lauf gestoppt.")
+                except Exception as e:  # noqa: BLE001
+                    logf(f"⚠ {SOURCE_LABELS[skey]}: Detailseite nicht lesbar ({type(e).__name__})")
+            job = _upsert_job(db, s)
+            db.flush()
+            if not title_relevant(job.title, cfg):
+                continue
+            stats["relevant"] += 1
+            uj = db.scalar(select(UserJob).where(UserJob.user_id == user_id, UserJob.job_id == job.id))
+            if not uj:
+                uj = UserJob(user_id=user_id, job_id=job.id)
+                db.add(uj)
+                new_count += 1
+            uj.job = job
+            score_user_job(uj, job, cfg, profile, pskills, home)
+            db.commit()
+
+        for src in sources.values():
+            try:
+                src.close()
+            except Exception:  # noqa: BLE001
+                pass
+        stats["new"] = new_count
+        user = db.get(User, user_id)
+        user.last_crawl_at = utcnow()
+        db.commit()
+        logf(f"Fertig: {stats['found']} Treffer, {stats['relevant']} relevant, "
+             f"{stats['details']} Details geladen, {new_count} neu.")
+
+    top_n = int(cfg.get("auto_ai_top_n") or 0)
+    if top_n > 0:
+        ai_batch(user_id, top_n, logf, only_new=True)
+    return stats
+
+
+# --------------------------------------------------------------- AI batch ---
+
+def ai_evaluate_one(db, user: User, uj: UserJob) -> dict:
+    cfg = user.cfg()
+    key = security.decrypt(user.ai_key_enc)
+    cv, li = user_profile(db, user)
+    if not cv.strip():
+        raise ai.AIError("Bitte zuerst einen Lebenslauf hochladen.")
+    res = ai.evaluate(cfg, key, uj.job, cv, li)
+    uj.ai_result = res
+    uj.ai_fit = res.get("fit")
+    uj.priority = priority(uj.fit, uj.ai_fit, uj.distance_km, cfg)
+    if not uj.language_ok:
+        uj.priority = round(uj.priority * 0.3, 1)
+    db.commit()
+    return res
+
+
+def ai_batch(user_id: int, n: int, logf, only_new: bool = False) -> dict:
+    done = 0
+    with SessionLocal() as db:
+        user = db.get(User, user_id)
+        q = (select(UserJob).where(UserJob.user_id == user_id, UserJob.ai_fit.is_(None),
+                                   UserJob.language_ok.is_(True),
+                                   UserJob.status.notin_(["ausgeblendet", "abgesagt"]))
+             .order_by(UserJob.priority.desc()).limit(n))
+        rows = db.scalars(q).all()
+        logf(f"KI-Bewertung für {len(rows)} Stellen …")
+        for uj in rows:
+            try:
+                res = ai_evaluate_one(db, user, uj)
+                done += 1
+                logf(f"✓ {uj.job.title[:70]} – {uj.job.company}: {res.get('fit'):.0f} %")
+            except ai.AIError as e:
+                logf(f"⚠ KI-Fehler: {e}")
+                break
+    return {"ai_done": done}
+
+
+# ------------------------------------------------------------ task runner ---
+
+class TaskManager:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._running: dict[int, int] = {}
+        self._net = threading.Semaphore(1)  # one crawl at a time on the server
+
+    def running_task(self, user_id: int) -> int | None:
+        with self._lock:
+            return self._running.get(user_id)
+
+    def start(self, user_id: int, kind: str, *args) -> int | None:
+        with self._lock:
+            if user_id in self._running:
+                return None
+            with SessionLocal() as db:
+                tr = TaskRun(user_id=user_id, kind=kind, status="running", log="")
+                db.add(tr)
+                db.commit()
+                tid = tr.id
+            self._running[user_id] = tid
+        threading.Thread(target=self._run, args=(user_id, tid, kind, args), daemon=True).start()
+        return tid
+
+    def _run(self, user_id: int, tid: int, kind: str, args) -> None:
+        lines: list[str] = []
+
+        def logf(msg: str) -> None:
+            lines.append(f"{datetime.now():%H:%M:%S} {msg}")
+            with SessionLocal() as db:
+                tr = db.get(TaskRun, tid)
+                tr.log = "\n".join(lines[-400:])
+                db.commit()
+
+        status, stats = "done", {}
+        try:
+            if kind == "crawl":
+                logf("Suche gestartet …")
+                with self._net:
+                    stats = crawl_user(user_id, logf)
+            elif kind == "ai":
+                stats = ai_batch(user_id, int(args[0]), logf)
+            elif kind == "rescore":
+                n = rescore_user(user_id, logf)
+                logf(f"{n} Stellen neu bewertet.")
+        except Exception as e:  # noqa: BLE001
+            status = "error"
+            logf(f"Fehler: {type(e).__name__}: {e}")
+            log.error(traceback.format_exc())
+        finally:
+            with SessionLocal() as db:
+                tr = db.get(TaskRun, tid)
+                tr.status = status
+                tr.finished_at = utcnow()
+                tr.stats = stats
+                db.commit()
+            with self._lock:
+                self._running.pop(user_id, None)
+
+
+TASKS = TaskManager()
+
+
+def cleanup_stale_tasks() -> None:
+    with SessionLocal() as db:
+        for tr in db.scalars(select(TaskRun).where(TaskRun.status == "running")).all():
+            tr.status = "error"
+            tr.log = (tr.log or "") + "\nAbgebrochen (Neustart des Servers)."
+            tr.finished_at = utcnow()
+        db.commit()
+
+
+def scheduled_check() -> None:
+    """Start automatic searches that are due."""
+    with SessionLocal() as db:
+        users = db.scalars(select(User)).all()
+        due = []
+        for u in users:
+            cfg = u.cfg()
+            if not cfg.get("auto_crawl"):
+                continue
+            has_cv = db.scalar(select(Document.id).where(Document.user_id == u.id, Document.kind == "cv",
+                                                         Document.is_active.is_(True)))
+            if not has_cv:
+                continue
+            hours = float(cfg.get("crawl_interval_hours") or 12)
+            if u.last_crawl_at is None or u.last_crawl_at < utcnow() - timedelta(hours=hours):
+                due.append(u.id)
+    for uid in due:
+        TASKS.start(uid, "crawl")

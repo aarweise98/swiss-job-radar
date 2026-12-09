@@ -1,0 +1,140 @@
+"""End-to-end through the web app with a fake job source and a fake AI provider."""
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import ai, crawler, main
+from app.sources.base import JobStub
+
+H = {"origin": "http://testserver"}
+CV_PDF = Path("/mnt/user-data/uploads/3dc4a351-CV_Revolution_Medicines_Associate_Director_PMO__Analytics_-_Aaron_Weise.pdf")
+
+
+class FakeSource:
+    key = "jobsch"
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+
+    def search(self, term, location, pages=2):
+        return [
+            JobStub("jobsch", "a1", "https://www.jobs.ch/en/vacancies/detail/a1/", title="Lead PMO 100% (f/m/d)",
+                    company="Medartis", location_text="Basel"),
+            JobStub("jobsch", "a2", "https://www.jobs.ch/en/vacancies/detail/a2/", title="Data Governance Lead",
+                    company="Lonza", location_text="Visp"),
+            JobStub("jobsch", "a3", "https://www.jobs.ch/en/vacancies/detail/a3/", title="Elektroinstallateur EFZ",
+                    company="Elektro AG", location_text="Basel"),
+        ]
+
+    def load_detail(self, s):
+        s.description = ("We are looking for a Lead PMO to establish PMO governance, portfolio reporting and "
+                         "steering committees in our medtech organisation. You build KPI dashboards in Power BI and "
+                         "work with stakeholders across the company. 6+ years of experience. English and German.")
+        s.apply_url = "https://medartis.example/careers/1"
+        s.detail_loaded = True
+        return s
+
+    def close(self):
+        pass
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(main.app, base_url="http://testserver") as c:
+        yield c
+
+
+def wait_tasks(uid):
+    for _ in range(200):
+        if crawler.TASKS.running_task(uid) is None:
+            return
+        time.sleep(0.05)
+
+
+def test_flow(client, monkeypatch):
+    # CSRF / origin protection
+    r = client.post("/register", data={"email": "x@y.ch", "password": "a" * 10, "password2": "a" * 10})
+    assert r.status_code == 403
+
+    r = client.post("/register", headers=H, follow_redirects=False,
+                    data={"email": "aaron@example.ch", "password": "geheim12345", "password2": "geheim12345"})
+    assert r.status_code == 303 and r.headers["location"] == "/profile"
+
+    # second user (registration open by default) must not see the first user's data
+    c2 = TestClient(main.app, base_url="http://testserver")
+    c2.post("/register", headers=H, data={"email": "frida@example.ch", "password": "anderes1234", "password2": "anderes1234"})
+
+    # settings: home Bad Bellingen, search Basel
+    form = {"home_location": "Bad Bellingen", "search_locations": "Basel", "ideal_radius_km": "25", "max_radius_km": "120",
+            "lang_de": "on", "lang_en": "on", "search_terms": "PMO\nData Governance", "target_roles": "PMO Lead\nData Governance Lead",
+            "domains": "pharma\nhealthcare", "exclude_keywords": "Praktikum", "years_experience": "8", "seniority": "senior",
+            "max_age_days": "30", "crawl_interval_hours": "12", "src_jobsch": "on", "workday_urls": "https://nope.example.com/x"}
+    r = client.post("/settings", headers=H, data=form)
+    assert r.status_code == 200 and "nicht erkannt" in r.text
+
+    # upload CV
+    data = CV_PDF.read_bytes() if CV_PDF.exists() else b"PMO governance Power BI pharma " * 50
+    name = CV_PDF.name if CV_PDF.exists() else "cv.txt"
+    r = client.post("/profile/upload", headers=H, data={"kind": "cv"}, files={"file": (name, data)})
+    assert r.status_code == 200 and "Hochgeladen" in r.text
+    assert "Power BI" in r.text  # skills recognised
+
+    # crawl with fake source
+    monkeypatch.setitem(crawler.SOURCES, "jobsch", FakeSource)
+    uid = 1
+    wait_tasks(uid)
+    r = client.post("/crawl", headers=H)
+    assert r.json()["ok"]
+    wait_tasks(uid)
+    log = client.get("/tasks/latest").json()["task"]
+    assert log["status"] == "done", log["log"]
+    assert log["stats"]["new"] == 2  # electrician filtered out
+
+    r = client.get("/jobs")
+    assert "Lead PMO" in r.text and "Elektroinstallateur" not in r.text
+    assert "Data Governance Lead" not in r.text  # Visp is beyond 120 km → hidden by default
+    r = client.get("/jobs?max_km=0")
+    assert "Data Governance Lead" in r.text
+
+    # other user sees nothing and cannot open the job
+    assert "Lead PMO" not in c2.get("/jobs").text
+    assert c2.get("/jobs/1").status_code == 404
+
+    # status
+    r = client.post("/jobs/1/status", headers=H, data={"status": "interessant", "notes": "anrufen"})
+    assert r.json()["status"] == "interessant"
+
+    # AI without key → clear error
+    r = client.post("/jobs/1/ai", headers=H)
+    assert r.status_code == 400 and "API-Key" in r.json()["error"]
+
+    # store key, mock provider
+    r = client.post("/settings/ai", headers=H, data={"ai_provider": "anthropic", "ai_model": "claude-sonnet-5-5",
+                                                     "api_key": "sk-ant-test-123456789"})
+    assert "sk-ant-" in client.get("/settings").text and "123456789" not in client.get("/settings").text
+
+    def fake_complete(cfg, key, system, prompt, max_tokens=2000):
+        assert key == "sk-ant-test-123456789"
+        if "JSON" in prompt:
+            return '{"fit": 82, "summary": "Gute Passung.", "strengths": ["PMO"], "gaps": [], "must_haves_missing": [], "pitch": "PMO"}'
+        assert "Medartis" in prompt and "Lead PMO" in prompt
+        return "Aaron Weise\n\nSehr geehrte Damen und Herren\n\nGroß ist die Freude …\n\nFreundliche Grüße"
+
+    monkeypatch.setattr(ai, "complete", fake_complete)
+    r = client.post("/jobs/1/ai", headers=H)
+    assert r.json()["result"]["fit"] == 82
+    r = client.post("/jobs/1/letter", headers=H, data={"lang": "de", "swiss": "1"})
+    assert "Grüsse" in r.json()["text"] and "ß" not in r.json()["text"]
+    r = client.get("/jobs/1/letter.docx")
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+
+    # manual add by text
+    r = client.post("/jobs/add", headers=H, data={"title": "Head of PMO", "company": "Roche", "location": "Kaiseraugst",
+                                                  "text": "Lead the PMO and portfolio governance. Power BI reporting. Pharma."})
+    assert r.status_code == 200 and "Head of PMO" in r.text
+
+    # admin page for first user only
+    assert client.get("/admin").status_code == 200
+    assert c2.get("/admin").status_code == 403

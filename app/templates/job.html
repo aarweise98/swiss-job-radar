@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}{{ job.title }} – {{ app_name }}{% endblock %}
+{% block content %}
+<p><a href="/jobs">← Alle Stellen</a></p>
+<div class="detail">
+  <section class="card">
+    <h1>{{ job.title }}</h1>
+    <p class="jmeta"><b>{{ job.company }}</b> · {{ job.location_text }}
+      {% if uj.distance_km is not none %} · {{ uj.distance_km|round|int }} km Luftlinie{% endif %}
+      {% if job.posted_at %} · veröffentlicht {{ job.posted_at|date }}{% endif %}</p>
+    <div class="actions">
+      {% if job.apply_url %}<a class="btn primary" href="{{ job.apply_url }}" target="_blank" rel="noopener">Beim Arbeitgeber bewerben ↗</a>{% endif %}
+      {% if job.url %}<a class="btn" href="{{ job.url }}" target="_blank" rel="noopener">Inserat auf {{ source_labels.get(job.source, job.source) }} ↗</a>{% endif %}
+      <select class="status" onchange="setStatus({{ uj.id }}, this.value)">
+        {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if uj.status==s }}>{{ s|capitalize }}</option>{% endfor %}
+      </select>
+    </div>
+    <h3>Stellenbeschreibung</h3>
+    {% if job.description %}<div class="desc">{{ job.description }}</div>
+    {% else %}<p class="muted">Für diese Stelle liegt nur der Titel vor. Öffne das Inserat für Details.</p>{% endif %}
+  </section>
+
+  <aside>
+    <section class="card">
+      <h2>Passung</h2>
+      <div class="scores">
+        <div class="score big {{ 'hi' if uj.fit >= 70 else 'mid' if uj.fit >= 50 else 'lo' }}"><b>{{ uj.fit|round|int }}%</b><span>Heuristik</span></div>
+        <div id="aiscore" class="score big {% if uj.ai_fit is not none %}{{ 'hi' if uj.ai_fit >= 70 else 'mid' if uj.ai_fit >= 50 else 'lo' }}{% else %}none{% endif %}">
+          <b>{{ (uj.ai_fit|round|int ~ '%') if uj.ai_fit is not none else '–' }}</b><span>KI</span></div>
+        <div class="score big none"><b id="prio">{{ uj.priority|round|int }}</b><span>Priorität</span></div>
+      </div>
+      {% set d = uj.fit_details %}
+      <dl class="kv small">
+        <dt>Treffer</dt><dd>{{ d.get('matched', [])|join(', ') or '–' }}</dd>
+        <dt>Nicht im Profil</dt><dd>{{ d.get('missing', [])|join(', ') or '–' }}</dd>
+        <dt>Titel / Branche / Stufe</dt><dd>{{ (d.get('title',0)*100)|int }} % / {{ (d.get('domain',0)*100)|int }} % / {{ (d.get('seniority',0)*100)|int }} %</dd>
+        {% if d.get('required_years') %}<dt>Verlangt</dt><dd>{{ d.required_years }}+ Jahre</dd>{% endif %}
+        {% if d.get('extra_languages') %}<dt>Sprachen</dt><dd class="bad">verlangt auch: {{ d.extra_languages|join(', ')|upper }}</dd>{% endif %}
+      </dl>
+      {% if has_key %}
+        <button onclick="runAi({{ uj.id }}, this)">{{ 'KI-Bewertung erneuern' if uj.ai_result else 'Mit KI bewerten' }}</button>
+      {% else %}
+        <p class="muted small">Für KI-Bewertung und Anschreiben: API-Key unter <a href="/settings#ki">Einstellungen</a> hinterlegen.</p>
+      {% endif %}
+      <div id="airesult">
+      {% if uj.ai_result %}{% set r = uj.ai_result %}
+        <p>{{ r.get('summary','') }}</p>
+        {% if r.get('strengths') %}<h4>Stärken</h4><ul>{% for x in r.strengths %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+        {% if r.get('gaps') %}<h4>Lücken</h4><ul>{% for x in r.gaps %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+        {% if r.get('must_haves_missing') %}<h4>Fehlende Muss-Kriterien</h4><ul>{% for x in r.must_haves_missing %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+        {% if r.get('language_requirements') %}<p class="small"><b>Sprachen:</b> {{ r.language_requirements }}</p>{% endif %}
+        {% if r.get('seniority') %}<p class="small"><b>Stufe:</b> {{ r.seniority }}</p>{% endif %}
+        {% if r.get('pitch') %}<p class="small"><b>Ansatz fürs Anschreiben:</b> {{ r.pitch }}</p>{% endif %}
+      {% endif %}
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Anschreiben</h2>
+      {% if has_key %}
+      <form id="letterform" class="stack" onsubmit="genLetter(event, {{ uj.id }})">
+        <div class="row2">
+          <label>Sprache<select name="lang">
+            <option value="de" {{ 'selected' if lang_default=='de' }}>Deutsch</option>
+            <option value="en" {{ 'selected' if lang_default=='en' }}>English</option></select></label>
+          <label class="check"><input type="checkbox" name="swiss" value="1" {{ 'checked' if swiss_default }}> Schweizer Schreibweise (ss)</label>
+        </div>
+        <label>Hinweise (optional)<textarea name="extra" rows="2" placeholder="z. B. Bezug auf Gespräch mit …, Eintritt ab März, Fokus auf …"></textarea></label>
+        <button class="primary" id="genbtn">{{ 'Neu erzeugen' if uj.letter_text else 'Anschreiben erzeugen' }}</button>
+      </form>
+      {% endif %}
+      <textarea id="letter" rows="22" placeholder="Hier erscheint das Anschreiben. Du kannst es bearbeiten und speichern.">{{ uj.letter_text }}</textarea>
+      <div class="actions">
+        <button onclick="saveLetter({{ uj.id }})">Speichern</button>
+        <button onclick="copyLetter()">Kopieren</button>
+        <a class="btn" href="/jobs/{{ uj.id }}/letter.docx">Als Word (.docx)</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Notizen</h2>
+      <textarea id="notes" rows="4">{{ uj.notes }}</textarea>
+      <button onclick="saveNotes({{ uj.id }})">Notiz speichern</button>
+    </section>
+  </aside>
+</div>
+{% endblock %}

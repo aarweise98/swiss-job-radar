@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Anmelden – {{ app_name }}{% endblock %}
+{% block content %}
+<div class="authbox card">
+  <h1>Anmelden</h1>
+  <form method="post" action="/login" class="stack">
+    <label>E-Mail<input type="email" name="email" required autofocus autocomplete="username"></label>
+    <label>Passwort<input type="password" name="password" required autocomplete="current-password"></label>
+    <button class="primary">Anmelden</button>
+  </form>
+  {% if can_register %}<p class="muted">Noch kein Konto? <a href="/register">Registrieren</a></p>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Profil &amp; CV – {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Profil &amp; CV</h1>
+<div class="grid2">
+  <section class="card">
+    <h2>Lebenslauf und LinkedIn-Profil</h2>
+    <form method="post" action="/profile/upload" enctype="multipart/form-data" class="stack">
+      <div class="row2">
+        <label>Art<select name="kind">
+          <option value="cv">Lebenslauf (CV)</option>
+          <option value="linkedin">LinkedIn-Profil (PDF-Export)</option></select></label>
+        <label>Bezeichnung (optional)<input name="label" placeholder="z. B. CV Englisch PMO"></label>
+      </div>
+      <label>Datei (PDF, DOCX oder TXT)<input type="file" name="file" accept=".pdf,.docx,.txt,.md" required></label>
+      <button class="primary">Hochladen</button>
+    </form>
+    <p class="muted small">LinkedIn-PDF: auf deinem LinkedIn-Profil „Mehr“ → „Als PDF speichern“ und hier hochladen.
+      Der Lebenslauf, der zuletzt hochgeladen oder aktiviert wurde, ist der aktive CV für Bewertung und Anschreiben.</p>
+
+    <table class="docs">
+      <thead><tr><th>Dokument</th><th>Art</th><th>Datum</th><th>Aktiv</th><th></th></tr></thead>
+      <tbody>
+      {% for d in docs %}
+        <tr>
+          <td><a href="/profile/doc/{{ d.id }}/download">{{ d.label }}</a><br><span class="muted small">{{ d.text|length }} Zeichen Text</span></td>
+          <td>{{ 'CV' if d.kind=='cv' else 'LinkedIn' }}</td>
+          <td>{{ d.uploaded_at|date }}</td>
+          <td>{{ '✓' if d.is_active else '' }}</td>
+          <td class="nowrap">
+            <form method="post" action="/profile/doc/{{ d.id }}/activate" class="inline">
+              <button class="link small">{{ 'aktivieren' if not d.is_active else ('deaktivieren' if d.kind=='linkedin' else '') }}</button></form>
+            <button class="link small" onclick="document.getElementById('doc{{ d.id }}').showModal()">Text</button>
+            <form method="post" action="/profile/doc/{{ d.id }}/delete" class="inline" onsubmit="return confirm('Dokument löschen?')">
+              <button class="link small bad">löschen</button></form>
+            <dialog id="doc{{ d.id }}" class="card wide">
+              <form method="post" action="/profile/doc/{{ d.id }}/text" class="stack">
+                <h3>Erkannter Text – {{ d.label }}</h3>
+                <p class="muted small">Dieser Text wird für Bewertung und Anschreiben verwendet. Korrigiere ihn, falls die Erkennung Fehler hat.</p>
+                <textarea name="text" rows="24">{{ d.text }}</textarea>
+                <div class="actions"><button class="primary">Speichern</button>
+                  <button type="button" onclick="this.closest('dialog').close()">Schliessen</button></div>
+              </form>
+            </dialog>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="muted">Noch keine Dokumente.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if skills %}
+    <h3>Erkannte Kompetenzen</h3>
+    <div class="tags">{% for s in skills %}<span class="tag ok">{{ s }}</span>{% endfor %}</div>
+    <p class="muted small">Fehlt etwas? Ergänze es unter Einstellungen → „Zusätzliche Kompetenzen“.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Angaben für Anschreiben</h2>
+    <form method="post" action="/profile/personal" class="stack">
+      <label>Vollständiger Name<input name="full_name" value="{{ cfg.full_name }}"></label>
+      <label>Adresse<textarea name="address" rows="2">{{ cfg.address }}</textarea></label>
+      <div class="row2">
+        <label>Telefon<input name="phone" value="{{ cfg.phone }}"></label>
+        <label>E-Mail<input name="email" type="email" value="{{ cfg.email }}"></label>
+      </div>
+      <label>LinkedIn-Profil (Link)<input name="linkedin_url" type="url" value="{{ cfg.linkedin_url }}" placeholder="https://www.linkedin.com/in/…"></label>
+      <label>Zusatzinfos zum Profil<textarea name="profile_notes" rows="4" placeholder="z. B. Kündigungsfrist, Verfügbarkeit, Grenzgänger G-Bewilligung, Gehaltsvorstellung, Schwerpunkte">{{ cfg.profile_notes }}</textarea></label>
+      <label>Stilvorgaben fürs Anschreiben<textarea name="letter_style" rows="3" placeholder="z. B. sachlich, keine Superlative, max. eine Seite, Du-Form bei Start-ups">{{ cfg.letter_style }}</textarea></label>
+      <button class="primary">Speichern</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

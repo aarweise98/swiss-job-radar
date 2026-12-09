@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Quellen – {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Quellen</h1>
+<p class="muted">Hier prüfst du, ob jede Quelle von deinem Server aus erreichbar ist. Der Test sucht nach deinem ersten Suchbegriff und liest eine Detailseite.</p>
+<table class="docs">
+  <thead><tr><th>Quelle</th><th>Aktiv</th><th>Stellen in DB</th><th>Test</th></tr></thead>
+  <tbody>
+  {% for k, v in source_labels.items() %}
+    <tr>
+      <td><b>{{ v }}</b><br><span class="muted small">
+        {% if k=='jobsch' %}Suchseiten + strukturierte Daten der Inserate
+        {% elif k=='linkedin' %}öffentliche Jobsuche ohne Login – stark gedrosselt, stoppt bei Rate-Limit
+        {% elif k=='workday' %}{{ cfg.workday_urls|length }} Karriereseite(n) direkt beim Arbeitgeber
+        {% elif k=='arbeitsagentur' %}offizielle Jobsuche-API, rund um deinen Wohnort
+        {% elif k=='adzuna' %}{{ 'konfiguriert' if adzuna else 'braucht ADZUNA_APP_ID / ADZUNA_APP_KEY' }}{% endif %}</span></td>
+      <td>{{ '✓' if cfg.sources.get(k) else '–' }}</td>
+      <td>{{ counts.get(k, 0) }}</td>
+      <td><button onclick="testSource('{{ k }}', this)">Testen</button><div class="small testout" id="t-{{ k }}"></div></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

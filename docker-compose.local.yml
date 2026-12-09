@@ -1,0 +1,13 @@
+# Local test without Traefik:  docker compose -f docker-compose.local.yml up --build
+# then open http://localhost:8000
+services:
+  jobradar:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      SECRET_KEY: local-dev-secret-change-me
+      COOKIE_SECURE: "false"
+      CONTACT_EMAIL: you@example.com
+    volumes:
+      - ./data:/data

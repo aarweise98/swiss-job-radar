@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Admin – {{ app_name }}{% endblock %}
+{% block content %}
+<h1>Admin</h1>
+<p class="muted">Registrierung: {{ 'offen' if allow_reg else 'geschlossen' }}{% if allow_reg and invite %} (mit Einladungscode){% endif %}.
+  Ändern über die Umgebungsvariablen <code>ALLOW_REGISTRATION</code> und <code>INVITE_CODE</code>.</p>
+<table class="docs">
+  <thead><tr><th>E-Mail</th><th>Seit</th><th>Letzte Suche</th><th>Stellen</th><th>KI-Key</th><th>Rolle</th><th></th></tr></thead>
+  <tbody>
+  {% for u in users %}
+  <tr>
+    <td>{{ u.email }}</td><td>{{ u.created_at|date }}</td><td>{{ u.last_crawl_at|date }}</td>
+    <td>{{ counts.get(u.id, 0) }}</td><td>{{ '✓' if u.ai_key_enc else '–' }}</td>
+    <td>{{ 'Admin' if u.is_admin else 'Nutzer' }}</td>
+    <td class="nowrap">{% if u.id != user.id %}
+      <form method="post" action="/admin/user/{{ u.id }}/toggle-admin" class="inline"><button class="link small">{{ 'Admin entziehen' if u.is_admin else 'zum Admin' }}</button></form>
+      <details class="inline"><summary class="link small">Passwort setzen</summary>
+        <form method="post" action="/admin/user/{{ u.id }}/reset-password" class="inline">
+          <input type="password" name="password" minlength="10" placeholder="neues Passwort" required><button class="small">Setzen</button></form></details>
+      <form method="post" action="/admin/user/{{ u.id }}/delete" class="inline" onsubmit="return confirm('Konto {{ u.email }} mit allen Daten löschen?')"><button class="link small bad">löschen</button></form>
+    {% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

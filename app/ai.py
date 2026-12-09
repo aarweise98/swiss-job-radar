@@ -21,27 +21,53 @@ def _base(cfg: dict) -> str:
     return ANTHROPIC_URL if cfg.get("ai_provider", "anthropic") == "anthropic" else OPENAI_URL
 
 
-def complete(cfg: dict, api_key: str, system: str, prompt: str, max_tokens: int = 2000) -> str:
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+
+
+def task_model(cfg: dict, task: str) -> tuple[str, str]:
+    """(model, effort) for a task: 'eval' (job assessment) or 'letter' (cover letter)."""
+    model = (cfg.get("ai_model") or "").strip()
+    effort = (cfg.get("ai_effort") or "").strip()
+    if task == "letter":
+        lm = (cfg.get("letter_model") or "").strip()
+        # a Claude model name makes no sense for OpenAI – fall back to the main model
+        if lm and not (cfg.get("ai_provider") == "openai" and lm.startswith("claude")):
+            model = lm
+        effort = (cfg.get("letter_effort") or "").strip()
+    return model, effort if effort in EFFORTS else ""
+
+
+def complete(cfg: dict, api_key: str, system: str, prompt: str, max_tokens: int = 16000,
+             model: str | None = None, effort: str | None = None) -> str:
     if not api_key:
         raise AIError("Kein API-Key hinterlegt (Einstellungen → KI).")
     provider = cfg.get("ai_provider", "anthropic")
-    model = (cfg.get("ai_model") or "").strip()
+    model = (model or cfg.get("ai_model") or "").strip()
     if not model:
         raise AIError("Kein Modell gewählt (Einstellungen → KI → Modelle laden).")
     try:
         if provider == "anthropic":
-            r = httpx.post(f"{_base(cfg)}/messages", timeout=180, headers={
+            body = {"model": model, "max_tokens": max_tokens, "system": system,
+                    "messages": [{"role": "user", "content": prompt}]}
+            if effort:
+                body["output_config"] = {"effort": effort}
+            r = httpx.post(f"{_base(cfg)}/messages", timeout=300, headers={
                 "x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json",
-            }, json={"model": model, "max_tokens": max_tokens, "system": system,
-                     "messages": [{"role": "user", "content": prompt}]})
+            }, json=body)
             if r.status_code != 200:
                 raise AIError(_err(r))
             data = r.json()
-            return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
-        r = httpx.post(f"{_base(cfg)}/chat/completions", timeout=180, headers={
+            text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+            if not text.strip() and data.get("stop_reason") == "max_tokens":
+                raise AIError("Die Antwort wurde abgeschnitten (Token-Limit). Wähle eine niedrigere Denkstufe.")
+            return text
+        body = {"model": model, "messages": [{"role": "system", "content": system},
+                                             {"role": "user", "content": prompt}]}
+        if effort:  # OpenAI reasoning models know low/medium/high
+            body["reasoning_effort"] = {"xhigh": "high", "max": "high"}.get(effort, effort)
+        r = httpx.post(f"{_base(cfg)}/chat/completions", timeout=300, headers={
             "Authorization": f"Bearer {api_key}", "content-type": "application/json",
-        }, json={"model": model, "messages": [{"role": "system", "content": system},
-                                               {"role": "user", "content": prompt}]})
+        }, json=body)
         if r.status_code != 200:
             raise AIError(_err(r))
         return r.json()["choices"][0]["message"]["content"] or ""
@@ -126,7 +152,8 @@ Gib genau dieses JSON zurück (Texte auf Deutsch, knapp):
   "language_requirements": "<welche Sprachen die Stelle verlangt>",
   "seniority": "<passt / zu hoch / zu niedrig – kurz begründet>",
   "pitch": "<1 Satz: worauf das Anschreiben setzen sollte>"}}"""
-    raw = complete(cfg, api_key, EVAL_SYSTEM, prompt, max_tokens=1500)
+    model, effort = task_model(cfg, "eval")
+    raw = complete(cfg, api_key, EVAL_SYSTEM, prompt, max_tokens=12000, model=model, effort=effort)
     m = re.search(r"\{.*\}", raw, re.S)
     if not m:
         raise AIError("Die KI-Antwort enthielt kein JSON.")
@@ -185,7 +212,8 @@ Aufgabe: Schreibe ein vollständiges Anschreiben für diese Stelle.
 {('- Zusätzliche Hinweise für dieses Anschreiben: ' + extra) if extra.strip() else ''}
 
 Gib nur den Brieftext zurück, ohne Kommentar davor oder danach."""
-    text = complete(cfg, api_key, LETTER_SYSTEM, prompt, max_tokens=2500).strip()
+    model, effort = task_model(cfg, "letter")
+    text = complete(cfg, api_key, LETTER_SYSTEM, prompt, max_tokens=24000, model=model, effort=effort).strip()
     if lang == "de" and swiss:
         text = text.replace("ß", "ss")
     return text

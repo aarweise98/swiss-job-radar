@@ -112,10 +112,14 @@ def test_flow(client, monkeypatch):
 
     # store key, mock provider
     r = client.post("/settings/ai", headers=H, data={"ai_provider": "anthropic", "ai_model": "claude-sonnet-5-5",
-                                                     "api_key": "sk-ant-test-123456789"})
+                                                     "ai_effort": "", "letter_model": "claude-opus-5-5",
+                                                     "letter_effort": "high", "api_key": "sk-ant-test-123456789"})
     assert "sk-ant-" in client.get("/settings").text and "123456789" not in client.get("/settings").text
 
-    def fake_complete(cfg, key, system, prompt, max_tokens=2000):
+    calls = []
+
+    def fake_complete(cfg, key, system, prompt, max_tokens=2000, model=None, effort=None):
+        calls.append((model, effort))
         assert key == "sk-ant-test-123456789"
         if "JSON" in prompt:
             return '{"fit": 82, "summary": "Gute Passung.", "strengths": ["PMO"], "gaps": [], "must_haves_missing": [], "pitch": "PMO"}'
@@ -127,6 +131,7 @@ def test_flow(client, monkeypatch):
     assert r.json()["result"]["fit"] == 82
     r = client.post("/jobs/1/letter", headers=H, data={"lang": "de", "swiss": "1"})
     assert "Grüsse" in r.json()["text"] and "ß" not in r.json()["text"]
+    assert calls == [("claude-sonnet-5-5", ""), ("claude-opus-5-5", "high")]  # eval vs. letter defaults
     r = client.get("/jobs/1/letter.docx")
     assert r.status_code == 200 and r.content[:2] == b"PK"
 

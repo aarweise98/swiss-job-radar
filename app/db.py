@@ -48,7 +48,10 @@ DEFAULT_SETTINGS: dict = {
     "auto_crawl": True,
     "crawl_interval_hours": 12,
     "ai_provider": "anthropic",  # anthropic | openai
-    "ai_model": "claude-sonnet-5-5",
+    "ai_model": "claude-sonnet-5-5",   # job assessments
+    "ai_effort": "",                   # "" = model default
+    "letter_model": "claude-opus-5-5", # cover letters
+    "letter_effort": "high",
     "openai_base_url": "",
     "base_url": "",
     "auto_ai_top_n": 0,

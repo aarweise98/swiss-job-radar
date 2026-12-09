@@ -606,6 +606,7 @@ async def settings_save(request: Request, user: User = Depends(current_user), db
 
 @app.post("/settings/ai")
 def settings_ai(request: Request, ai_provider: str = Form("anthropic"), ai_model: str = Form(""),
+                ai_effort: str = Form(""), letter_model: str = Form(""), letter_effort: str = Form(""),
                 api_key: str = Form(""), base_url: str = Form(""), auto_ai_top_n: int = Form(0),
                 remove_key: str = Form(""), user: User = Depends(current_user), db=Depends(get_db)):
     s = dict(user.settings or {})
@@ -617,6 +618,9 @@ def settings_ai(request: Request, ai_provider: str = Form("anthropic"), ai_model
     if base_url and not base_url.startswith("https://"):
         flash(request, "Die Basis-URL muss mit https:// beginnen.", "error")
         base_url = ""
+    s.update(ai_effort=ai_effort if ai_effort in ai.EFFORTS else "",
+             letter_model=letter_model.strip(),
+             letter_effort=letter_effort if letter_effort in ai.EFFORTS else "")
     s.update(ai_provider=ai_provider, ai_model=ai_model.strip(), base_url=base_url, openai_base_url="",
              auto_ai_top_n=max(0, min(30, auto_ai_top_n)))
     user.settings = s
@@ -640,9 +644,14 @@ def settings_ai_models(user: User = Depends(current_user)):
 @app.post("/settings/ai/test")
 def settings_ai_test(user: User = Depends(current_user)):
     try:
-        out = ai.complete(user.cfg(), security.decrypt(user.ai_key_enc), "Antworte sehr knapp.",
-                          "Antworte nur mit: Verbindung ok", max_tokens=20)
-        return {"ok": True, "answer": out.strip()}
+        cfg = user.cfg()
+        answers = []
+        for task, label in (("eval", "Bewertung"), ("letter", "Anschreiben")):
+            model, effort = ai.task_model(cfg, task)
+            out = ai.complete(cfg, security.decrypt(user.ai_key_enc), "Antworte sehr knapp.",
+                              "Antworte nur mit: Verbindung ok", max_tokens=6000, model=model, effort=effort)
+            answers.append(f"{label} ({model}): {out.strip()}")
+        return {"ok": True, "answer": " · ".join(answers)}
     except ai.AIError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
 

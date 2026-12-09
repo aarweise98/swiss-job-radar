@@ -135,7 +135,7 @@ async function loadModels(btn) {
   const dl = document.getElementById("modellist");
   dl.replaceChildren();
   j.models.forEach(m => { const o = document.createElement("option"); o.value = m; dl.appendChild(o); });
-  msg.textContent = j.models.length + " Modelle verfügbar – ins Feld „Modell“ klicken zum Auswählen, dann speichern.";
+  msg.textContent = j.models.length + " Modelle verfügbar – in ein Modell-Feld klicken zum Auswählen, dann speichern.";
   msg.className = "small ok";
 }
 

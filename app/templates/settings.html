@@ -55,16 +55,28 @@
 <section class="card" id="ki">
   <h2>KI (Claude oder OpenAI)</h2>
   <p class="muted small">Für Bewertung und Anschreiben nutzt die App deinen eigenen API-Key. Ein Claude.ai- oder ChatGPT-Abo reicht dafür nicht –
-    den Key erstellst du unter console.anthropic.com bzw. platform.openai.com. Er wird verschlüsselt gespeichert und nur für deine Anfragen verwendet.</p>
+    den Key erstellst du unter platform.claude.com bzw. platform.openai.com. Er wird verschlüsselt gespeichert und nur für deine Anfragen verwendet.</p>
   <form method="post" action="/settings/ai" class="stack">
     <label>Anbieter<select name="ai_provider" id="provider">
       <option value="anthropic" {{ 'selected' if cfg.ai_provider=='anthropic' }}>Anthropic (Claude)</option>
       <option value="openai" {{ 'selected' if cfg.ai_provider=='openai' }}>OpenAI (oder kompatibel)</option></select></label>
     <label>API-Key {% if key_mask %}<span class="muted small">(gespeichert: {{ key_mask }})</span>{% endif %}
       <input type="password" name="api_key" autocomplete="off" placeholder="{{ 'leer lassen = unverändert' if key_mask else 'sk-…' }}"></label>
-    <label>Modell
-      <input name="ai_model" id="aimodel" value="{{ cfg.ai_model }}" list="modellist" placeholder="z. B. claude-sonnet-5-5">
-      <datalist id="modellist"></datalist></label>
+    {% set efforts = [('', 'Standard des Modells'), ('low', 'Niedrig'), ('medium', 'Mittel'), ('high', 'Hoch'), ('xhigh', 'Sehr hoch'), ('max', 'Maximal')] %}
+    <div class="row2">
+      <label>Modell für Bewertungen
+        <input name="ai_model" id="aimodel" value="{{ cfg.ai_model }}" list="modellist" placeholder="z. B. claude-sonnet-5-5"></label>
+      <label>Denkstufe
+        <select name="ai_effort">{% for v, n in efforts %}<option value="{{ v }}" {{ 'selected' if (cfg.ai_effort or '') == v }}>{{ n }}</option>{% endfor %}</select></label>
+    </div>
+    <div class="row2">
+      <label>Modell für Anschreiben
+        <input name="letter_model" value="{{ cfg.letter_model }}" list="modellist" placeholder="leer = wie Bewertungen"></label>
+      <label>Denkstufe
+        <select name="letter_effort">{% for v, n in efforts %}<option value="{{ v }}" {{ 'selected' if (cfg.letter_effort or '') == v }}>{{ n }}</option>{% endfor %}</select></label>
+    </div>
+    <datalist id="modellist"></datalist>
+    <p class="muted small">Empfehlung: Bewertungen mit <code>claude-sonnet-5-5</code>, Anschreiben mit <code>claude-opus-5-5</code> auf „Hoch“. Höhere Denkstufen schreiben gründlicher, kosten aber mehr. Nicht jedes Modell kennt jede Stufe – „Verbindung testen“ zeigt es.</p>
     <div class="actions"><button type="button" onclick="loadModels(this)">Modelle laden</button>
       <button type="button" onclick="testAi(this)">Verbindung testen</button></div>
     <label>Eigene Basis-URL (optional)

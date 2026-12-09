@@ -32,68 +32,60 @@ und schreibt auf Wunsch das Anschreiben – mit dem eigenen Claude- oder OpenAI-
 - Automatische Suche im Hintergrund (Standard alle 12 h) und „Jetzt suchen“.
 - Seite **Quellen** zum Testen, ob jede Quelle vom Server aus erreichbar ist.
 
-## Deployment auf Hostinger (Docker Manager + Traefik)
+## Deployment auf Hostinger – nur über die Weboberfläche
 
-### 1. Code nach GitHub
+Kein Terminal nötig. Die Compose-Datei braucht keine `.env`-Datei; alle Werte werden im Docker Manager gesetzt.
 
-```bash
-git init && git add . && git commit -m "JobRadar"
-git branch -M main
-git remote add origin https://github.com/aarweise98/swiss-job-radar.git
-git push -u origin main
-```
+### 1. Image für den Server freigeben
 
-Der Workflow `.github/workflows/docker-publish.yml` führt die Tests aus und baut das Image
-`ghcr.io/<dein-user>/jobradar:latest`.
+Jeder Push auf `main` testet den Code und baut `ghcr.io/aarweise98/jobradar:latest` (GitHub → Actions).
+Neue Pakete sind privat. Eine der beiden Varianten wählen:
 
-Das Image ist zunächst privat. Zwei Möglichkeiten:
-- **Öffentlich machen:** GitHub → Profil → Packages → `jobradar` → Package settings → Change visibility → Public.
-  (Im Image sind keine Geheimnisse; die liegen nur in `.env` auf dem Server.)
-- **Privat lassen:** auf dem VPS einmal `docker login ghcr.io -u <dein-user>` mit einem Personal Access Token
-  (Scope `read:packages`), oder im Hostinger Docker Manager die Registry-Zugangsdaten hinterlegen.
+- **Öffentlich (am einfachsten):** github.com → Profil → *Packages* → `jobradar` → *Package settings* →
+  *Change visibility* → *Public*. Im Image stecken weder Code-Geheimnisse noch Daten.
+- **Privat lassen:** github.com → Settings → Developer settings → Personal access tokens → *Tokens (classic)* →
+  neues Token nur mit `read:packages`. Dann in hPanel: VPS → *Docker Manager* → *Credentials* → *+ Credential* →
+  Registry *GitHub*, Benutzer `aarweise98`, Token als Passwort.
+  Hinweis von Hostinger: Ein gespeicherter GitHub-Credential wird für alle Downloads von ghcr.io benutzt; läuft das
+  Token ab, schlagen auch Apps aus dem Hostinger-Katalog fehl. Token dann erneuern oder den Credential löschen.
 
-### 2. VPS vorbereiten
+### 2. Traefik und Domain
 
-1. Im Hostinger Docker Manager das **Traefik**-Projekt aus dem Katalog deployen (falls noch nicht geschehen).
-   Es legt das Netzwerk `traefik-proxy` an und holt Let's-Encrypt-Zertifikate.
-2. DNS: A-Record, z. B. `jobs.deinedomain.ch` → IP des VPS.
+1. hPanel → VPS → *Docker Manager*: Ist noch kein **Traefik**-Projekt vorhanden, es aus dem Katalog deployen.
+2. hPanel → *Domains* → DNS-Zone: A-Record, z. B. `jobs` → IP des VPS (steht in der VPS-Übersicht).
 
-### 3. JobRadar starten
+### 3. JobRadar anlegen
 
-Per SSH:
+hPanel → VPS → *Docker Manager* → *Compose* → **Compose manually**:
 
-```bash
-mkdir -p /opt/jobradar && cd /opt/jobradar
-# docker-compose.yml und .env.example aus dem Repo hierher kopieren
-cp .env.example .env
-nano .env        # IMAGE, DOMAIN, SECRET_KEY, CONTACT_EMAIL setzen
-openssl rand -base64 48   # Wert für SECRET_KEY
-docker compose pull && docker compose up -d
-docker compose logs -f
-```
+- Projektname: `jobradar`
+- Inhalt: die Datei [`docker-compose.yml`](docker-compose.yml) aus diesem Repo komplett einfügen
+- Umgebungsvariablen:
 
-Oder im Docker Manager ein neues Compose-Projekt anlegen, den Inhalt von `docker-compose.yml` einfügen
-und die Variablen aus `.env.example` als Umgebungsvariablen setzen.
+  | Variable | Wert | Pflicht |
+  |---|---|---|
+  | `DOMAIN` | z. B. `jobs.deinedomain.ch` (ohne https://) | ja |
+  | `CONTACT_EMAIL` | deine E-Mail (für den Kartendienst OpenStreetMap) | empfohlen |
+  | `INVITE_CODE` | frei wählbares Wort, das neue Nutzer beim Registrieren angeben müssen | empfohlen |
+  | `ALLOW_REGISTRATION` | `false`, sobald alle Konten angelegt sind | optional |
+  | `SECRET_KEY` | leer lassen – die App erzeugt ihn einmalig und speichert ihn im Daten-Volume | optional |
+  | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | nur für die Zusatzquelle Adzuna | optional |
 
-Prüfen: `docker network ls` muss `traefik-proxy` zeigen. Heisst das Netzwerk bei dir anders, in `.env`
-`TRAEFIK_NETWORK` anpassen (ebenso `TRAEFIK_ENTRYPOINT` / `TRAEFIK_CERTRESOLVER`, falls dein Traefik andere Namen nutzt).
+- *Deploy* klicken. Nach 1–2 Minuten ist die Seite unter `https://<DOMAIN>` erreichbar (Zertifikat holt Traefik).
+
+(„Compose from URL“ funktioniert nur mit öffentlichem Repo oder Deploy-Key; „Compose manually“ ist einfacher.)
 
 ### 4. Erste Anmeldung
 
-- `https://jobs.deinedomain.ch/register` öffnen. **Das erste Konto wird Admin.**
-- Danach `ALLOW_REGISTRATION=false` setzen oder einen `INVITE_CODE` vergeben und `docker compose up -d`.
+- `https://<DOMAIN>/register` öffnen. **Das erste Konto wird Admin** (der Einladungscode gilt erst ab dem zweiten).
 - Profil & CV → Lebenslauf hochladen. Einstellungen → Wohnort, Umkreis, Suchbegriffe, Quellen, KI-Key.
-- Quellen → „Testen“ für jede Quelle, dann auf Stellen → „Jetzt suchen“.
+- Quellen → bei jeder Quelle „Testen“, dann Stellen → „Jetzt suchen“.
 
-### Updates und Backup
+### Updates
 
-```bash
-cd /opt/jobradar && docker compose pull && docker compose up -d
-# Backup der Datenbank und Uploads:
-docker run --rm -v jobradar_jobradar-data:/data -v "$PWD":/backup alpine tar czf /backup/jobradar-$(date +%F).tgz -C /data .
-```
-
-`SECRET_KEY` nie ändern: Er verschlüsselt die gespeicherten API-Keys und Sessions.
+Nach einem Push wartet man, bis GitHub Actions grün ist, und klickt dann im Docker Manager beim Projekt `jobradar`
+auf neu deployen bzw. Image aktualisieren. Die Daten (Datenbank, Uploads) liegen im Volume `jobradar-data` und bleiben erhalten.
+Das Volume nicht löschen – darin liegt auch der automatisch erzeugte `SECRET_KEY`, der die API-Keys verschlüsselt.
 
 ## KI-Keys
 

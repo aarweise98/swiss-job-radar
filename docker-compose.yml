@@ -1,11 +1,24 @@
 # JobRadar behind the Traefik proxy of Hostinger's Docker Manager.
-# Values come from .env (see .env.example).
+# Works with "Compose manually" / "Compose from URL" – no .env file needed.
+# Set the variables in Docker Manager. Required: DOMAIN. Recommended: CONTACT_EMAIL, INVITE_CODE.
 services:
   jobradar:
-    image: ${IMAGE:-ghcr.io/OWNER/jobradar:latest}
-    container_name: jobradar
+    image: ${IMAGE:-ghcr.io/aarweise98/jobradar:latest}
     restart: unless-stopped
-    env_file: .env
+    environment:
+      # Leave SECRET_KEY empty: the app then creates one once and keeps it in the data volume.
+      SECRET_KEY: ${SECRET_KEY:-}
+      APP_NAME: ${APP_NAME:-JobRadar}
+      BASE_URL: https://${DOMAIN}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-admin@example.com}
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      INVITE_CODE: ${INVITE_CODE:-}
+      COOKIE_SECURE: "true"
+      TZ: ${TZ:-Europe/Zurich}
+      SCHEDULER_CHECK_MINUTES: ${SCHEDULER_CHECK_MINUTES:-30}
+      MAX_DETAILS_PER_RUN: ${MAX_DETAILS_PER_RUN:-120}
+      ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}
+      ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
     volumes:
       - jobradar-data:/data
     networks:

@@ -108,7 +108,8 @@ def _nominatim(q: str) -> tuple[float, float, str] | None:
         try:
             r = httpx.get(
                 "https://nominatim.openstreetmap.org/search",
-                params={"q": q, "format": "json", "limit": 1, "countrycodes": "ch,de,fr,at,li"},
+                params={"q": q, "format": "json", "limit": 1, "countrycodes": "ch,de,fr,at,li",
+                        "featureType": "settlement"},   # towns only, no streets named "Sofia"
                 headers={"User-Agent": f"{config.APP_NAME}/1.0 ({config.CONTACT_EMAIL})"},
                 timeout=15,
             )

@@ -1,13 +1,13 @@
-{% extends "base.html" %}
+{% extends "auth_base.html" %}
 {% block title %}Anmelden – {{ app_name }}{% endblock %}
-{% block content %}
-<div class="authbox card">
-  <h1>Anmelden</h1>
-  <form method="post" action="/login" class="stack">
-    <label>E-Mail<input type="email" name="email" required autofocus autocomplete="username"></label>
-    <label>Passwort<input type="password" name="password" required autocomplete="current-password"></label>
-    <button class="primary">Anmelden</button>
-  </form>
-  {% if can_register %}<p class="muted">Noch kein Konto? <a href="/register">Registrieren</a></p>{% endif %}
-</div>
+{% block form %}
+<h2>Anmelden</h2>
+<form method="post" action="/login" class="fields">
+  <label for="email">E-Mail</label>
+  <input id="email" type="email" name="email" required autofocus autocomplete="username">
+  <label for="password">Passwort</label>
+  <input id="password" type="password" name="password" required autocomplete="current-password">
+  <button class="go">Anmelden</button>
+</form>
+{% if can_register %}<p class="alt">Noch kein Konto? <a href="/register">Konto anlegen</a></p>{% endif %}
 {% endblock %}

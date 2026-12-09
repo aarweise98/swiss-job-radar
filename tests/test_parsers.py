@@ -131,3 +131,29 @@ def test_language():
     assert not required_languages("French is a plus.")
     assert not required_languages("Excellent communication. English, French is an asset.")
     assert not required_languages("Gute Französischkenntnisse sind von Vorteil.")
+
+
+def test_arbeitsagentur_v6_shape():
+    item = {"referenznummer": "10000-1209876543-S", "stellenangebotsTitel": "Projektmanager PMO (m/w/d)",
+            "firma": "Muster AG", "stellenlokationen": [{"adresse": {"plz": "79539", "ort": "Lörrach"}}]}
+    s = parse_item(item)
+    assert s.external_id == "10000-1209876543-S" and s.company == "Muster AG"
+    assert s.location_text == "79539 Lörrach" and s.title.startswith("Projektmanager")
+    assert parse_item({"titel": "ohne Nummer"}) is None
+
+
+def test_linkedin_retries_after_rate_limit(monkeypatch):
+    from app.sources import linkedin
+    from app.sources.base import SourceBlocked
+    monkeypatch.setattr(linkedin, "WAITS", (0, 0))
+    src = linkedin.LinkedInSource({"max_radius_km": 50})
+    calls = []
+
+    def flaky(url, **kw):
+        calls.append(url)
+        if len(calls) < 3:
+            raise SourceBlocked("429")
+        return type("R", (), {"status_code": 200, "text": LI_SEARCH})()
+
+    monkeypatch.setattr(src.http, "get", flaky)
+    assert len(src.search("PMO", "Basel", pages=1)) == 2 and len(calls) == 3

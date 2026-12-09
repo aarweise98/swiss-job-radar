@@ -121,6 +121,23 @@ def _nominatim(q: str) -> tuple[float, float, str] | None:
     return float(data[0]["lat"]), float(data[0]["lon"]), data[0].get("display_name", "")
 
 
+_mem: dict[str, tuple[float, float] | None] = {}
+
+
+def _cache_write(key: str, res) -> None:
+    """Best effort: a busy database must never stop a search run."""
+    import sqlite3
+    try:
+        con = sqlite3.connect(str(config.DB_PATH), timeout=2)
+        con.execute("INSERT OR REPLACE INTO geocache (query, lat, lon, label, fetched_at) VALUES (?, ?, ?, ?, ?)",
+                    (key, res[0] if res else None, res[1] if res else None, res[2] if res else "",
+                     utcnow().isoformat(sep=" ")))
+        con.commit()
+        con.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def geocode(place: str, allow_remote: bool = True) -> tuple[float, float] | None:
     if not place or not place.strip():
         return None
@@ -128,17 +145,22 @@ def geocode(place: str, allow_remote: bool = True) -> tuple[float, float] | None
     if hit:
         return hit
     key = norm(place).strip()[:300]
-    with SessionLocal() as db:
-        c = db.get(GeoCache, key)
-        if c:
-            return (c.lat, c.lon) if c.lat is not None else None
-        if not allow_remote:
-            return None
-        res = _nominatim(place)
-        db.merge(GeoCache(query=key, lat=res[0] if res else None, lon=res[1] if res else None,
-                          label=res[2] if res else "", fetched_at=utcnow()))
-        db.commit()
-        return (res[0], res[1]) if res else None
+    if key in _mem:
+        return _mem[key]
+    try:
+        with SessionLocal() as db:
+            c = db.get(GeoCache, key)
+            if c:
+                _mem[key] = (c.lat, c.lon) if c.lat is not None else None
+                return _mem[key]
+    except Exception:  # noqa: BLE001 – cache read problems are not fatal
+        pass
+    if not allow_remote:
+        return None
+    res = _nominatim(place)
+    _mem[key] = (res[0], res[1]) if res else None
+    _cache_write(key, res)
+    return _mem[key]
 
 
 def nearest_distance(location_text: str, home: tuple[float, float] | None,

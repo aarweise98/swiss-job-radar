@@ -76,8 +76,8 @@ class WorkdaySource:
                     # skip postings that are clearly far away before loading details
                     if self.home and loc and not re.search(r"\d+\s+locations", loc, re.I):
                         c = geocode(re.sub(r"\(.*?\)", "", loc).split(",")[0])
-                        if c and haversine(self.home, c) > max_km * 1.5:
-                            continue
+                        if c is None or haversine(self.home, c) > max_km * 1.5:
+                            continue   # abroad (not found in CH/DE/FR/AT/LI) or too far
                     out.append(JobStub(
                         source="workday", external_id=f"{tenant}:{path}",
                         url=f"https://{host}/{site}{path}", apply_url=f"https://{host}/{site}{path}",

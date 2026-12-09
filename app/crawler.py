@@ -112,6 +112,7 @@ def crawl_user(user_id: int, logf) -> dict:
             return stats
 
         enabled = [k for k, on in cfg.get("sources", {}).items() if on and k in SOURCES]
+        enabled.sort(key=lambda k: k == "linkedin")
         if "adzuna" in enabled and not AdzunaSource.available():
             enabled.remove("adzuna")
         if "workday" in enabled and not cfg.get("workday_urls"):
@@ -150,35 +151,49 @@ def crawl_user(user_id: int, logf) -> dict:
         new_count = 0
 
         for (skey, _), s in stubs.items():
-            if s.title and not title_relevant(s.title, cfg):
-                continue
-            if s.posted_at and s.posted_at < cutoff:
-                continue
-            existing = db.scalar(select(Job).where(Job.source == s.source, Job.external_id == s.external_id))
-            if not (existing and existing.detail_loaded) and not s.detail_loaded \
-                    and skey not in blocked_detail and detail_budget > 0:
-                try:
-                    sources[skey].load_detail(s)
-                    stats["details"] += 1
-                    detail_budget -= 1
-                except SourceBlocked as e:
-                    blocked_detail.add(skey)
-                    logf(f"⚠ {SOURCE_LABELS[skey]}: {e}. Details für diesen Lauf gestoppt.")
-                except Exception as e:  # noqa: BLE001
-                    logf(f"⚠ {SOURCE_LABELS[skey]}: Detailseite nicht lesbar ({type(e).__name__})")
-            job = _upsert_job(db, s)
-            db.flush()
-            if not title_relevant(job.title, cfg):
-                continue
-            stats["relevant"] += 1
-            uj = db.scalar(select(UserJob).where(UserJob.user_id == user_id, UserJob.job_id == job.id))
-            if not uj:
-                uj = UserJob(user_id=user_id, job_id=job.id)
-                db.add(uj)
-                new_count += 1
-            uj.job = job
-            score_user_job(uj, job, cfg, profile, pskills, home)
-            db.commit()
+            try:
+                if s.title and not title_relevant(s.title, cfg):
+                    continue
+                if s.posted_at and s.posted_at < cutoff:
+                    continue
+                existing = db.scalar(select(Job).where(Job.source == s.source, Job.external_id == s.external_id))
+                if not (existing and existing.detail_loaded) and not s.detail_loaded \
+                        and skey not in blocked_detail and detail_budget > 0:
+                    try:
+                        sources[skey].load_detail(s)
+                        stats["details"] += 1
+                        detail_budget -= 1
+                    except SourceBlocked as e:
+                        blocked_detail.add(skey)
+                        logf(f"⚠ {SOURCE_LABELS[skey]}: {e}. Details für diesen Lauf gestoppt.")
+                    except Exception as e:  # noqa: BLE001
+                        logf(f"⚠ {SOURCE_LABELS[skey]}: Detailseite nicht lesbar ({type(e).__name__})")
+                job = _upsert_job(db, s)
+                db.commit()                      # release the write lock before geocoding
+                if not title_relevant(job.title, cfg):
+                    continue
+                uj = db.scalar(select(UserJob).where(UserJob.user_id == user_id, UserJob.job_id == job.id))
+                is_new = uj is None
+                if is_new:
+                    uj = UserJob(user_id=user_id, job_id=job.id)
+                uj.job = job
+                score_user_job(uj, job, cfg, profile, pskills, home)
+                # employer career sites list jobs worldwide – keep only what is within reach
+                if job.source == "workday" and (uj.distance_km is None
+                                                or uj.distance_km > float(cfg.get("max_radius_km", 120)) * 1.2):
+                    if not is_new:
+                        db.delete(uj)
+                        db.commit()
+                    continue
+                if is_new:
+                    db.add(uj)
+                    new_count += 1
+                stats["relevant"] += 1
+                db.commit()
+            except Exception as e:  # noqa: BLE001 – one bad posting must not end the run
+                db.rollback()
+                logf(f"⚠ Stelle übersprungen ({type(e).__name__}: {str(e)[:120]})")
+                log.warning("posting failed: %s", traceback.format_exc())
 
         for src in sources.values():
             try:

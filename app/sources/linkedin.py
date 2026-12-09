@@ -5,12 +5,15 @@ account credentials. LinkedIn rate-limits these quickly, so requests are
 slow and the source is stopped for the run on the first 429.
 """
 import re
+import time
 from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 
 from bs4 import BeautifulSoup, Comment
 
 from ..textutil import html_to_text
-from .base import Http, JobStub, parse_date
+from .base import Http, JobStub, SourceBlocked, parse_date
+
+WAITS = (25, 60)  # seconds to wait after a 429 before trying again
 
 SEARCH = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 DETAIL = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{id}"
@@ -21,7 +24,16 @@ class LinkedInSource:
 
     def __init__(self, cfg: dict):
         self.cfg = cfg
-        self.http = Http(interval=4.0)
+        self.http = Http(interval=5.0)
+
+    def _get(self, url: str):
+        for wait in (*WAITS, None):
+            try:
+                return self.http.get(url)
+            except SourceBlocked:
+                if wait is None:
+                    raise
+                time.sleep(wait)
 
     def search(self, term: str, location: str, pages: int = 2) -> list[JobStub]:
         miles = max(5, int(float(self.cfg.get("max_radius_km", 120)) / 1.609))
@@ -32,7 +44,7 @@ class LinkedInSource:
         for page in range(pages):
             url = (f"{SEARCH}?keywords={quote_plus(term)}&location={quote_plus(loc)}"
                    f"&distance={miles}&f_TPR=r{days * 86400}&start={page * 25}")
-            r = self.http.get(url)
+            r = self._get(url)
             if r.status_code != 200:
                 break
             found = parse_search(r.text)
@@ -43,7 +55,7 @@ class LinkedInSource:
         return list(out.values())
 
     def load_detail(self, stub: JobStub) -> JobStub:
-        r = self.http.get(DETAIL.format(id=stub.external_id))
+        r = self._get(DETAIL.format(id=stub.external_id))
         if r.status_code == 200:
             parse_detail(r.text, stub)
         return stub

@@ -41,7 +41,8 @@ def home_coords(user: User) -> tuple[float, float] | None:
     cfg = user.cfg()
     if cfg.get("home_lat") is not None and cfg.get("home_lon") is not None:
         return float(cfg["home_lat"]), float(cfg["home_lon"])
-    return geocode(cfg.get("home_location", ""))
+    from .geo import HOME_COUNTRIES
+    return geocode(cfg.get("home_location", ""), countries=HOME_COUNTRIES)
 
 
 # ---------------------------------------------------------------- scoring ---

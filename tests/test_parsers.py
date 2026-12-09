@@ -157,3 +157,9 @@ def test_linkedin_retries_after_rate_limit(monkeypatch):
 
     monkeypatch.setattr(src.http, "get", flaky)
     assert len(src.search("PMO", "Basel", pages=1)) == 2 and len(calls) == 3
+
+
+def test_entities_and_fragments_are_not_geocoded():
+    assert split_locations("Switzerland &gt; Allschwil : H-127") == ["Allschwil"]
+    assert geocode("&gt", allow_remote=False) is None
+    assert geocode("H-127", allow_remote=False) is None

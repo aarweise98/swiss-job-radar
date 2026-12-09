@@ -597,7 +597,8 @@ async def settings_save(request: Request, user: User = Depends(current_user), db
     s["auto_crawl"] = bool(form.get("auto_crawl"))
     s["only_switzerland"] = bool(form.get("only_switzerland"))
     if s["home_location"] != old_home or s.get("home_lat") is None:
-        c = geocode(s["home_location"])
+        from .geo import HOME_COUNTRIES
+        c = geocode(s["home_location"], countries=HOME_COUNTRIES)
         s["home_lat"], s["home_lon"] = (c if c else (None, None))
         if not c:
             flash(request, f"Wohnort „{s['home_location']}“ wurde nicht gefunden – bitte genauer angeben (z. B. „79415 Bad Bellingen“).", "error")

@@ -1,4 +1,5 @@
 """Geocoding with a built-in table for the region and a cached Nominatim fallback."""
+import html
 import math
 import re
 import threading
@@ -65,7 +66,7 @@ def split_locations(text: str) -> list[str]:
     """'Basel, Geneva, Zurich' / 'Switzerland > Allschwil : H-127' / 'Bern + 4 other locations'."""
     if not text:
         return []
-    t = text
+    t = html.unescape(text)
     if ">" in t:
         t = t.split(">")[-1]
     t = t.split(":")[0]
@@ -99,7 +100,7 @@ def _lookup_known(place: str) -> tuple[float, float] | None:
     return None
 
 
-def _nominatim(q: str) -> tuple[float, float, str] | None:
+def _nominatim(q: str, countries: str) -> tuple[float, float, str] | None:
     with _lock:
         wait = 1.1 - (time.time() - _last_call[0])
         if wait > 0:
@@ -108,7 +109,7 @@ def _nominatim(q: str) -> tuple[float, float, str] | None:
         try:
             r = httpx.get(
                 "https://nominatim.openstreetmap.org/search",
-                params={"q": q, "format": "json", "limit": 1, "countrycodes": "ch,de,fr,at,li",
+                params={"q": q, "format": "json", "limit": 1, "countrycodes": countries,
                         "featureType": "settlement"},   # towns only, no streets named "Sofia"
                 headers={"User-Agent": f"{config.APP_NAME}/1.0 ({config.CONTACT_EMAIL})"},
                 timeout=15,
@@ -139,13 +140,18 @@ def _cache_write(key: str, res) -> None:
         pass
 
 
-def geocode(place: str, allow_remote: bool = True) -> tuple[float, float] | None:
-    if not place or not place.strip():
+HOME_COUNTRIES = "ch,de,fr,at,li"   # where people may live
+JOB_COUNTRIES = "ch,li"             # where the jobs are
+
+
+def geocode(place: str, allow_remote: bool = True, countries: str = JOB_COUNTRIES) -> tuple[float, float] | None:
+    place = html.unescape(place or "").strip()
+    if len(re.sub(r"[^A-Za-zÀ-ÿ]", "", place)) < 2:   # fragments like "&gt" or "H-127"
         return None
     hit = _lookup_known(place)
     if hit:
         return hit
-    key = norm(place).strip()[:300]
+    key = (countries + "|" + norm(place).strip())[:300]   # new key scheme: ignores older, looser lookups
     if key in _mem:
         return _mem[key]
     try:
@@ -158,7 +164,7 @@ def geocode(place: str, allow_remote: bool = True) -> tuple[float, float] | None
         pass
     if not allow_remote:
         return None
-    res = _nominatim(place)
+    res = _nominatim(place, countries)
     _mem[key] = (res[0], res[1]) if res else None
     _cache_write(key, res)
     return _mem[key]

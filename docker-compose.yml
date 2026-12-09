@@ -1,4 +1,6 @@
-# JobRadar behind the Traefik proxy of Hostinger's Docker Manager.
+# JobRadar behind the Traefik project of Hostinger's Docker Manager.
+# Hostinger's Traefik runs in host network mode and reaches containers directly,
+# so no shared network and no published port is needed.
 # Works with "Compose manually" / "Compose from URL" – no .env file needed.
 # Set the variables in Docker Manager. Required: DOMAIN. Recommended: CONTACT_EMAIL, INVITE_CODE.
 services:
@@ -21,11 +23,8 @@ services:
       ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
     volumes:
       - jobradar-data:/data
-    networks:
-      - traefik-proxy
     labels:
       - traefik.enable=true
-      - traefik.docker.network=${TRAEFIK_NETWORK:-traefik-proxy}
       - traefik.http.routers.jobradar.rule=Host(`${DOMAIN}`)
       - traefik.http.routers.jobradar.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
       - traefik.http.routers.jobradar.tls=true
@@ -39,8 +38,3 @@ services:
 
 volumes:
   jobradar-data:
-
-networks:
-  traefik-proxy:
-    name: ${TRAEFIK_NETWORK:-traefik-proxy}
-    external: true

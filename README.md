@@ -52,7 +52,8 @@ Neue Pakete sind privat. Eine der beiden Varianten wählen:
 ### 2. Traefik und Domain
 
 1. hPanel → VPS → *Docker Manager*: Ist noch kein **Traefik**-Projekt vorhanden, es aus dem Katalog deployen.
-2. hPanel → *Domains* → DNS-Zone: A-Record, z. B. `jobs` → IP des VPS (steht in der VPS-Übersicht).
+2. Domain: ohne DNS-Arbeit funktioniert `<projektname>.srvNNNNNNN.hstgr.cloud` (Hostname des VPS).
+   Für eine eigene Domain in hPanel → *Domains* → DNS-Zone einen A-Record auf die IP des VPS setzen.
 
 ### 3. JobRadar anlegen
 

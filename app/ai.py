@@ -117,7 +117,17 @@ def _profile_block(cv_text: str, linkedin_text: str, cfg: dict) -> str:
         parts.append(f"<linkedin_profil>\n{_truncate(linkedin_text, 8000)}\n</linkedin_profil>")
     if (cfg.get("profile_notes") or "").strip():
         parts.append(f"<zusatzinfos_der_person>\n{cfg['profile_notes']}\n</zusatzinfos_der_person>")
+    parts.append(CV_READING)
     return "\n\n".join(parts)
+
+
+CV_READING = """So liest du den Werdegang:
+- Mehrere aufeinanderfolgende Positionen beim selben Arbeitgeber sind EINE durchgehende Anstellung mit
+  Beförderung oder Rollenwechsel, kein Stellenwechsel. Rechne die Dauer pro Arbeitgeber zusammen.
+- Projekte oder Kundeneinsätze, die jemand als Berater für seinen Arbeitgeber macht, sind keine eigenen Stellen.
+- Werkstudenten-, Praktikums- oder Nebenjobs während des Studiums zählen nicht als Jobwechsel.
+- Sprich von "häufigen Wechseln" nur, wenn tatsächlich mehrere verschiedene Arbeitgeber in kurzer Folge
+  aufeinander folgen. Eine Beförderung ist eine Stärke, kein Risiko."""
 
 
 def _job_block(job) -> str:

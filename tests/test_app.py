@@ -149,6 +149,20 @@ def test_flow(client, monkeypatch):
                                                   "text": "Lead the PMO and portfolio governance. Power BI reporting. Pharma."})
     assert r.status_code == 200 and "Head of PMO" in r.text
 
+    # AI batch follows the current filter and skips rated jobs
+    calls.clear()
+    assert "1 Stelle mit KI bewerten" in client.get("/jobs").text   # Lead PMO already rated, Visp filtered out
+    r = client.post("/ai-batch", headers=H, data={"n": 10, "status": "aktiv", "max_km": "120"})
+    assert r.json()["count"] == 1
+    wait_tasks(uid)
+    assert len(calls) == 1 and "Alle bewertet" in client.get("/jobs").text
+    r = client.post("/ai-batch", headers=H, data={"n": 10})
+    assert not r.json()["ok"] and "bereits" in r.json()["msg"]
+    r = client.post("/ai-batch", headers=H, data={"n": 10, "max_km": "0"})   # widen the radius → Visp
+    assert r.json()["count"] == 1
+    wait_tasks(uid)
+    assert len(calls) == 2
+
     # admin page for first user only
     assert client.get("/admin").status_code == 200
     assert c2.get("/admin").status_code == 403

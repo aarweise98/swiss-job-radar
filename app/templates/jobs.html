@@ -5,7 +5,8 @@
   <h1>Stellen <span class="muted">({{ total }})</span></h1>
   <div class="actions">
     <button class="primary" onclick="startCrawl()" {% if not has_cv %}title="Erst Lebenslauf hochladen" {% endif %}>Jetzt suchen</button>
-    {% if has_key %}<button onclick="startAiBatch()">Top 10 mit KI bewerten</button>{% endif %}
+    {% if has_key %}<button onclick="startAiBatch({{ [ai_open, 10]|min }})" {% if not ai_open %}disabled title="Alle Stellen in dieser Ansicht sind bereits bewertet"{% endif %}>
+      {% if ai_open %}{{ [ai_open, 10]|min }} {{ 'Stelle' if ai_open == 1 else 'Stellen' }} mit KI bewerten{% else %}Alle bewertet{% endif %}</button>{% endif %}
     <button onclick="document.getElementById('adddlg').showModal()">Stelle hinzufügen</button>
   </div>
 </div>

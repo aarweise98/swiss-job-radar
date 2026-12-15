@@ -231,6 +231,16 @@ def crawl_user(user_id: int, logf) -> dict:
 
 # --------------------------------------------------------------- AI batch ---
 
+def dedupe_key(job: Job) -> str:
+    t = norm(job.title)
+    t = re.sub(r"\(.*?\)|\d+\s*-?\s*\d*\s*%|\b[mwfdx]\s*/\s*[mwfdx](\s*/\s*[mwfdx])?\b|\ball genders\b", " ", t)
+    t = re.sub(r"[^a-z0-9]+", " ", t).strip()
+    c = re.sub(r"\b(ag|gmbh|sa|ltd|inc|group|holding|schweiz|switzerland|suisse)\b", " ", norm(job.company))
+    c = re.sub(r"[^a-z0-9]+", " ", c).strip().split(" ")[0] if c.strip() else ""
+    return f"{t}|{c}"
+
+
+
 def ai_evaluate_one(db, user: User, uj: UserJob) -> dict:
     cfg = user.cfg()
     key = security.decrypt(user.ai_key_enc)
@@ -247,24 +257,55 @@ def ai_evaluate_one(db, user: User, uj: UserJob) -> dict:
     return res
 
 
-def ai_batch(user_id: int, n: int, logf, only_new: bool = False) -> dict:
+def share_ai(db, uj: UserJob) -> int:
+    """Give the same AI result to the user's duplicates of this posting (other portals)."""
+    key = dedupe_key(uj.job)
+    cfg = db.get(User, uj.user_id).cfg()
+    n = 0
+    for o in db.scalars(select(UserJob).where(UserJob.user_id == uj.user_id, UserJob.id != uj.id,
+                                              UserJob.ai_fit.is_(None))).all():
+        if dedupe_key(o.job) == key:
+            o.ai_result, o.ai_fit = uj.ai_result, uj.ai_fit
+            o.priority = priority(o.fit, o.ai_fit, o.distance_km, cfg)
+            if not o.language_ok:
+                o.priority = round(o.priority * 0.3, 1)
+            n += 1
+    db.commit()
+    return n
+
+
+def ai_batch(user_id: int, n: int, logf, only_new: bool = False, ids: list[int] | None = None) -> dict:
+    """Evaluate up to n jobs. With ids: exactly those (in that order, e.g. the user's filtered list)."""
     done = 0
     with SessionLocal() as db:
         user = db.get(User, user_id)
-        q = (select(UserJob).where(UserJob.user_id == user_id, UserJob.ai_fit.is_(None),
-                                   UserJob.language_ok.is_(True),
-                                   UserJob.status.notin_(["ausgeblendet", "abgesagt"]))
-             .order_by(UserJob.priority.desc()).limit(n))
-        rows = db.scalars(q).all()
-        logf(f"KI-Bewertung für {len(rows)} Stellen …")
+        if ids:
+            got = {u.id: u for u in db.scalars(select(UserJob).where(UserJob.user_id == user_id,
+                                                                      UserJob.id.in_(ids))).all()}
+            rows = [got[i] for i in ids if i in got][:n]
+        else:
+            q = (select(UserJob).where(UserJob.user_id == user_id, UserJob.ai_fit.is_(None),
+                                       UserJob.language_ok.is_(True),
+                                       UserJob.status.notin_(["ausgeblendet", "abgesagt"]))
+                 .order_by(UserJob.priority.desc()).limit(n * 3))
+            rows = db.scalars(q).all()
+        logf(f"KI-Bewertung für bis zu {min(n, len(rows))} Stellen …")
         for uj in rows:
+            if done >= n:
+                break
+            db.refresh(uj)
+            if uj.ai_fit is not None:   # already rated (directly or via a duplicate)
+                continue
             try:
                 res = ai_evaluate_one(db, user, uj)
                 done += 1
-                logf(f"✓ {uj.job.title[:70]} – {uj.job.company}: {res.get('fit'):.0f} %")
+                dup = share_ai(db, uj)
+                logf(f"✓ {uj.job.title[:70]} – {uj.job.company}: {res.get('fit'):.0f} %"
+                     + (f" (auch für {dup} Duplikat{'e' if dup > 1 else ''})" if dup else ""))
             except ai.AIError as e:
                 logf(f"⚠ KI-Fehler: {e}")
                 break
+        logf(f"{done} Stellen mit KI bewertet.")
     return {"ai_done": done}
 
 
@@ -310,7 +351,7 @@ class TaskManager:
                 with self._net:
                     stats = crawl_user(user_id, logf)
             elif kind == "ai":
-                stats = ai_batch(user_id, int(args[0]), logf)
+                stats = ai_batch(user_id, int(args[0]), logf, ids=args[1] if len(args) > 1 else None)
             elif kind == "rescore":
                 n = rescore_user(user_id, logf)
                 logf(f"{n} Stellen neu bewertet.")

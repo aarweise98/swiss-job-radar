@@ -45,9 +45,10 @@ async function startCrawl() {
   pollTask(true);
 }
 
-async function startAiBatch() {
-  if (!confirm("Die 10 Stellen mit der höchsten Priorität ohne KI-Bewertung bewerten? Das verursacht Kosten bei deinem KI-Anbieter.")) return;
-  const j = await post("/ai-batch", { n: 10 });
+async function startAiBatch(n) {
+  if (!confirm(`Die ersten ${n} noch nicht bewerteten Stellen dieser Ansicht (mit deinen Filtern und deiner Sortierung) mit KI bewerten? Das verursacht Kosten bei deinem KI-Anbieter.`)) return;
+  const params = Object.fromEntries(new URLSearchParams(location.search));
+  const j = await post("/ai-batch", { ...params, n });
   if (j.error || !j.ok) { alert(j.error || j.msg); return; }
   document.getElementById("tasklog").hidden = false;
   pollTask(true);

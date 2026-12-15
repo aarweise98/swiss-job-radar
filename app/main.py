@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import ai, config, radar, security
-from .crawler import TASKS, ai_evaluate_one, cleanup_stale_tasks, home_coords, scheduled_check, score_user_job, user_profile
+from .crawler import TASKS, ai_evaluate_one, dedupe_key, share_ai, cleanup_stale_tasks, home_coords, scheduled_check, score_user_job, user_profile
 from .db import DEFAULT_SETTINGS, Document, Job, TaskRun, User, UserJob, get_db, init_db, utcnow
 from .geo import geocode
 from .scoring import profile_skills
@@ -212,19 +212,9 @@ def register(request: Request, email: str = Form(...), password: str = Form(...)
 
 # ----------------------------------------------------------------- jobs ---
 
-def _dedupe_key(job: Job) -> str:
-    t = norm(job.title)
-    t = re.sub(r"\(.*?\)|\d+\s*-?\s*\d*\s*%|\b[mwfdx]\s*/\s*[mwfdx](\s*/\s*[mwfdx])?\b|\ball genders\b", " ", t)
-    t = re.sub(r"[^a-z0-9]+", " ", t).strip()
-    c = re.sub(r"\b(ag|gmbh|sa|ltd|inc|group|holding|schweiz|switzerland|suisse)\b", " ", norm(job.company))
-    c = re.sub(r"[^a-z0-9]+", " ", c).strip().split(" ")[0] if c.strip() else ""
-    return f"{t}|{c}"
-
-
-@app.get("/jobs", response_class=HTMLResponse)
-def jobs_page(request: Request, user: User = Depends(current_user), db=Depends(get_db),
-              q: str = "", min_fit: int = 0, max_km: int | None = None, status: str = "aktiv",
-              source: str = "", sort: str = "priority", lang: str = "ok", page: int = 1):
+def _filtered_items(db, user: User, q: str = "", min_fit: int = 0, max_km: int | None = None,
+                    status: str = "aktiv", source: str = "", sort: str = "priority", lang: str = "ok"):
+    """The job list exactly as the user sees it: filtered, deduplicated, sorted. → (items, max_km)"""
     cfg = user.cfg()
     if max_km is None:
         max_km = int(cfg.get("max_radius_km", 120))
@@ -257,7 +247,7 @@ def jobs_page(request: Request, user: User = Depends(current_user), db=Depends(g
 
     groups: dict[str, list[UserJob]] = {}
     for uj in rows:
-        groups.setdefault(_dedupe_key(uj.job), []).append(uj)
+        groups.setdefault(dedupe_key(uj.job), []).append(uj)
     items = []
     for members in groups.values():
         rep = sorted(members, key=lambda x: (SOURCE_RANK.get(x.job.source, 9), -x.priority))[0]
@@ -271,6 +261,16 @@ def jobs_page(request: Request, user: User = Depends(current_user), db=Depends(g
     }.get(sort)
     if keyfn:
         items.sort(key=keyfn)
+    return items, max_km
+
+
+@app.get("/jobs", response_class=HTMLResponse)
+def jobs_page(request: Request, user: User = Depends(current_user), db=Depends(get_db),
+              q: str = "", min_fit: int = 0, max_km: int | None = None, status: str = "aktiv",
+              source: str = "", sort: str = "priority", lang: str = "ok", page: int = 1):
+    cfg = user.cfg()
+    items, max_km = _filtered_items(db, user, q, min_fit, max_km, status, source, sort, lang)
+    ai_open = sum(1 for rep, others in items if rep.ai_fit is None and all(o.ai_fit is None for o in others))
     per_page = 50
     total = len(items)
     pages = max(1, (total + per_page - 1) // per_page)
@@ -283,7 +283,7 @@ def jobs_page(request: Request, user: User = Depends(current_user), db=Depends(g
               "sort": sort, "lang": lang}
     return render(request, "jobs.html", user, items=items, total=total, page=page, pages=pages,
                   params=params, qs=lambda **kw: urlencode({**params, **kw}), has_cv=has_cv,
-                  has_key=bool(user.ai_key_enc), last_task=last, cfg=cfg)
+                  has_key=bool(user.ai_key_enc), last_task=last, cfg=cfg, ai_open=ai_open)
 
 
 def _own_uj(db, user: User, uj_id: int) -> UserJob:
@@ -329,6 +329,7 @@ def job_ai(uj_id: int, user: User = Depends(current_user), db=Depends(get_db)):
         res = ai_evaluate_one(db, user, uj)
     except ai.AIError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+    share_ai(db, uj)
     return {"ok": True, "result": res, "priority": uj.priority}
 
 
@@ -457,11 +458,23 @@ def crawl_start(user: User = Depends(current_user)):
 
 
 @app.post("/ai-batch")
-def ai_batch_start(n: int = Form(10), user: User = Depends(current_user)):
+def ai_batch_start(n: int = Form(10), q: str = Form(""), min_fit: str = Form("0"), max_km: str = Form(""),
+                   status: str = Form("aktiv"), source: str = Form(""), sort: str = Form("priority"),
+                   lang: str = Form("ok"), user: User = Depends(current_user), db=Depends(get_db)):
+    """Rate the first n not-yet-rated jobs of the list as currently filtered and sorted."""
     if not user.ai_key_enc:
         return JSONResponse({"error": "Kein API-Key hinterlegt."}, status_code=400)
-    tid = TASKS.start(user.id, "ai", max(1, min(50, n)))
-    return {"ok": tid is not None, "task": tid, "msg": None if tid else "Es läuft bereits eine Aufgabe."}
+    km = int(max_km) if max_km.strip().isdigit() else None
+    mf = int(min_fit) if min_fit.strip().isdigit() else 0
+    items, _ = _filtered_items(db, user, q, mf, km, status, source, sort, lang)
+    n = max(1, min(50, n))
+    ids = [rep.id for rep, others in items
+           if rep.ai_fit is None and all(o.ai_fit is None for o in others)][:n]
+    if not ids:
+        return {"ok": False, "msg": "Alle Stellen in dieser Ansicht sind bereits mit KI bewertet."}
+    tid = TASKS.start(user.id, "ai", len(ids), ids)
+    return {"ok": tid is not None, "task": tid, "count": len(ids),
+            "msg": None if tid else "Es läuft bereits eine Aufgabe."}
 
 
 @app.get("/tasks/latest")

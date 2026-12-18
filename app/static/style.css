@@ -222,3 +222,28 @@ details.danger summary { color: var(--lo); cursor: pointer; font-weight: 560; }
 .sankey .val { font-weight: 700; font-variant-numeric: tabular-nums; }
 .sankey .node rect { stroke: var(--surface); stroke-width: 1; }
 .num-col { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---- skill spider ---- */
+.skill-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: 1.5rem 2rem; align-items: start; }
+@media (max-width: 900px) { .skill-grid { grid-template-columns: 1fr; } }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; font-size: .9rem; margin: .2rem 0 .4rem; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: .45rem; vertical-align: -1px; }
+.spider { width: 100%; height: auto; display: block; }
+.spider .grid { fill: none; stroke: var(--line); stroke-width: 1; }
+.spider .axis { stroke: var(--line); stroke-width: 1; }
+.spider .tick { font-size: 13px; fill: var(--muted); }
+.spider .area { font-size: 17px; fill: var(--ink); font-weight: 560; }
+.spider .series { stroke-width: 2; fill-opacity: .14; stroke-linejoin: round; }
+.spider .series.coverage { fill-opacity: .2; }
+.spider .mark { stroke: var(--surface); stroke-width: 2; }
+.spider .dot:hover .mark { r: 6; }
+.skill-lists h3 { margin: .2rem 0 .1rem; font-size: 1.02rem; }
+.skill-lists h3 + p { margin: 0 0 .5rem; }
+.bars { list-style: none; margin: 0 0 1.1rem; padding: 0; display: grid; gap: .35rem; }
+.bars li { display: grid; grid-template-columns: 12.5rem 1fr 3rem; align-items: center; gap: .6rem; font-size: .92rem; }
+.bars b { height: 10px; border-radius: 0 4px 4px 0; width: var(--w); min-width: 3px; }
+.bars b.have { background: #257de0; }
+.bars b.miss { background: #f47230; }
+.bars em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.table-view { margin-top: .6rem; }
+.table-view summary { cursor: pointer; color: var(--muted); font-size: .92rem; }

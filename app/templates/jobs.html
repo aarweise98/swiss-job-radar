@@ -24,7 +24,8 @@
   <label>Fit ≥ <input type="number" name="min_fit" value="{{ params.min_fit }}" min="0" max="100" step="5" class="num"></label>
   <label>≤ <input type="number" name="max_km" value="{{ params.max_km }}" min="0" step="10" class="num"> km</label>
   <select name="status">
-    <option value="aktiv" {{ 'selected' if params.status=='aktiv' }}>Aktiv</option>
+    <option value="aktiv" {{ 'selected' if params.status=='aktiv' }}>Offen (ohne Bewerbungen)</option>
+    <option value="bewerbungen" {{ 'selected' if params.status=='bewerbungen' }}>Meine Bewerbungen</option>
     <option value="alle" {{ 'selected' if params.status=='alle' }}>Alle</option>
     {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if params.status==s }}>{{ s|capitalize }}</option>{% endfor %}
   </select>

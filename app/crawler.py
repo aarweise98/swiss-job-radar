@@ -286,7 +286,7 @@ def ai_batch(user_id: int, n: int, logf, only_new: bool = False, ids: list[int] 
         else:
             q = (select(UserJob).where(UserJob.user_id == user_id, UserJob.ai_fit.is_(None),
                                        UserJob.language_ok.is_(True),
-                                       UserJob.status.notin_(["ausgeblendet", "abgesagt"]))
+                                       UserJob.status.notin_(["ausgeblendet", "abgesagt", "beworben", "interview", "angebot"]))
                  .order_by(UserJob.priority.desc()).limit(n * 3))
             rows = db.scalars(q).all()
         logf(f"KI-Bewertung für bis zu {min(n, len(rows))} Stellen …")

@@ -142,7 +142,10 @@ def test_flow(client, monkeypatch):
         client.post("/jobs/1/status", headers=H, data={"status": st})
     r = client.get("/overview")
     assert r.status_code == 200 and "Verlauf deiner Bewerbungen" in r.text and "<svg" in r.text
-    assert "Interview" in r.text
+    assert "Interview" in r.text and "Dein Profil im Vergleich" in r.text
+    # applications are hidden from the default list, but listed under "Meine Bewerbungen"
+    assert "Lead PMO" not in client.get("/jobs").text
+    assert "Lead PMO" in client.get("/jobs?status=bewerbungen").text
 
     # manual add by text
     r = client.post("/jobs/add", headers=H, data={"title": "Head of PMO", "company": "Roche", "location": "Kaiseraugst",

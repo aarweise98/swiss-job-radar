@@ -36,3 +36,11 @@ def test_letter_files():
     docx = letter.build_docx(text, CFG)
     assert docx[:2] == b"PK"
     assert letter.filename(CFG, "Muster AG", "pdf") == "Anschreiben_Aaron_Weise_Muster_AG.pdf"
+
+
+def test_spider_svg():
+    from app import skillmap
+    areas = [{"name": n, "demand": 40 + i, "coverage": 90 - 5 * i, "have": [], "missing": []}
+             for i, (n, _) in enumerate(skillmap.AREAS)]
+    svg = skillmap.render_svg(areas)
+    assert svg.startswith("<svg") and svg.count('class="series') == 2 and "Branche &amp; Regulierung" in svg

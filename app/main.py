@@ -30,6 +30,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("jobradar")
 BASE_DIR = Path(__file__).parent
 STATUSES = ["neu", "interessant", "beworben", "interview", "angebot", "abgesagt", "ausgeblendet"]
+APPLIED = ["beworben", "interview", "angebot"]
 SOURCE_RANK = {"workday": 0, "jobsch": 1, "arbeitsagentur": 2, "adzuna": 3, "linkedin": 4, "manuell": 0}
 
 
@@ -219,8 +220,10 @@ def _filtered_items(db, user: User, q: str = "", min_fit: int = 0, max_km: int |
     if max_km is None:
         max_km = int(cfg.get("max_radius_km", 120))
     stmt = select(UserJob).join(Job).where(UserJob.user_id == user.id)
-    if status == "aktiv":
-        stmt = stmt.where(UserJob.status.notin_(["ausgeblendet", "abgesagt"]))
+    if status == "aktiv":       # still to look at or to apply for
+        stmt = stmt.where(UserJob.status.notin_(["ausgeblendet", "abgesagt", *APPLIED]))
+    elif status == "bewerbungen":
+        stmt = stmt.where(UserJob.status.in_(APPLIED))
     elif status in STATUSES:
         stmt = stmt.where(UserJob.status == status)
     if source:
@@ -386,9 +389,14 @@ def overview(request: Request, alle: int = 0, user: User = Depends(current_user)
     links, totals = funnel.flows([(h, s) for h, s, _ in rows], include_unseen=bool(alle))
     _, all_totals = funnel.flows([(h, s) for h, s, _ in rows], include_unseen=True)
     applied = db.scalars(select(UserJob).where(UserJob.user_id == user.id,
-                                               UserJob.status.in_(["beworben", "interview", "angebot"]))
+                                               UserJob.status.in_(APPLIED))
                          .order_by(UserJob.updated_at.desc())).all()
-    return render(request, "overview.html", user, svg=funnel.render_svg(links, totals),
+    from . import skillmap
+    cv, li = user_profile(db, user)
+    cfg = user.cfg()
+    sk = skillmap.analyse(db, user.id, profile_skills("\n".join([cv, li, cfg.get("profile_notes", "")]), cfg))
+    return render(request, "overview.html", user, svg=funnel.render_svg(links, totals), cfg=cfg,
+                  sk=sk, spider=skillmap.render_svg(sk["areas"]) if sk else None, has_cv=bool(cv.strip()),
                   k=funnel.kpis(all_totals), totals=totals, nodes=funnel.NODES, alle=bool(alle),
                   links=sorted(links.items(), key=lambda kv: -kv[1]), applied=applied)
 

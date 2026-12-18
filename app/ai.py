@@ -117,6 +117,11 @@ def _profile_block(cv_text: str, linkedin_text: str, cfg: dict) -> str:
         parts.append(f"<linkedin_profil>\n{_truncate(linkedin_text, 8000)}\n</linkedin_profil>")
     if (cfg.get("profile_notes") or "").strip():
         parts.append(f"<zusatzinfos_der_person>\n{cfg['profile_notes']}\n</zusatzinfos_der_person>")
+    extra = [x for x in cfg.get("extra_skills", []) if x.strip()]
+    if extra:
+        parts.append("<von_der_person_ergaenzte_kompetenzen>\n" + ", ".join(extra) +
+                     "\n(Die Person gibt an, darin Praxiserfahrung zu haben, auch wenn der Lebenslauf sie nicht beschreibt.)"
+                     "\n</von_der_person_ergaenzte_kompetenzen>")
     parts.append(CV_READING)
     return "\n\n".join(parts)
 
@@ -126,6 +131,8 @@ CV_READING = """So liest du den Werdegang:
   Beförderung oder Rollenwechsel, kein Stellenwechsel. Rechne die Dauer pro Arbeitgeber zusammen.
 - Projekte oder Kundeneinsätze, die jemand als Berater für seinen Arbeitgeber macht, sind keine eigenen Stellen.
 - Werkstudenten-, Praktikums- oder Nebenjobs während des Studiums zählen nicht als Jobwechsel.
+- Ein duales Studium (Hochschule im Wechsel mit Praxisphasen beim Arbeitgeber) ist Berufserfahrung beim
+  ausbildenden Arbeitgeber und zählt voll mit.
 - Sprich von "häufigen Wechseln" nur, wenn tatsächlich mehrere verschiedene Arbeitgeber in kurzer Folge
   aufeinander folgen. Eine Beförderung ist eine Stärke, kein Risiko."""
 
@@ -267,19 +274,22 @@ Skala 0–10 (gilt für "level" und "required"):
 10 = Spitzenniveau, im Markt als Referenz bekannt
 
 Regeln:
-- Ermittle zuerst die Berufsjahre seit dem ersten Abschluss. Studium, Praktika und Werkstudentenjobs zählen höchstens halb.
+- Ermittle zuerst die Berufsjahre. Ein duales Studium mit Praxisphasen beim Arbeitgeber zählt voll als Berufserfahrung.
+  Ein reines Vollzeitstudium zählt nicht, Praktika und Werkstudentenjobs höchstens halb.
 - Werte über 6 setzen in der Regel mehr als 6 Berufsjahre im jeweiligen Thema voraus, Werte über 8 zusätzlich klare Belege für Verantwortung oder Führung.
 - Nur was der Lebenslauf konkret belegt, zählt. Schlagworte, Jobtitel und Selbstbeschreibungen ohne Beleg zählen wenig, Zertifikate allein höchstens 3.
 - "required" ist das Niveau, das die typischen Zielstellen oben in diesem Bereich erwarten (nicht das Maximum einzelner Ausreisser).
 - Ein realistisches Profil hat klare Schwerpunkte und deutliche Schwächen. Gib halbe Punkte nur, wenn nötig.
 
-Gib genau dieses JSON zurück (Texte auf Deutsch, knapp, ohne Gedankenstriche):
+Gib genau dieses JSON zurück. Texte auf Deutsch, sprich die Person mit "du" an, keine Gedankenstriche, knapp:
 {{"years_experience": <Zahl>,
-  "seniority": "<z. B. Mid-Level, Senior, Lead – kurz begründet>",
-  "summary": "<2–3 Sätze nüchterne Einordnung: wo die Person im Markt steht>",
+  "seniority": "<höchstens 4 Wörter, z. B. Senior Consultant oder Mid-Level>",
+  "seniority_note": "<1 kurzer Satz, warum>",
+  "summary": "<höchstens 3 kurze Sätze, zusammen unter 60 Wörtern: wo du im Markt stehst und für welche Rollen du realistisch passt>",
   "areas": [{{"name": "<Bereich exakt wie oben>", "level": <0-10>, "required": <0-10>,
-              "evidence": "<1 Satz: worauf der Wert beruht>", "to_improve": "<1 Satz: was für den nächsten Punkt fehlt>"}}],
-  "next_steps": ["<konkreter Schritt mit grösster Wirkung>", "<…>", "<…>"]}}"""
+              "evidence": "<1 Satz, höchstens 20 Wörter: worauf der Wert beruht>",
+              "to_improve": "<1 Satz, höchstens 15 Wörter: was für den nächsten Punkt fehlt>"}}],
+  "next_steps": ["<konkreter Schritt mit grösster Wirkung, höchstens 25 Wörter>", "<…>", "<…>"]}}"""
     model, effort = task_model(cfg, "eval")
     raw = complete(cfg, api_key, ASSESS_SYSTEM, prompt, max_tokens=16000, model=model, effort=effort)
     m = re.search(r"\{.*\}", raw, re.S)
@@ -302,5 +312,7 @@ Gib genau dieses JSON zurück (Texte auf Deutsch, knapp, ohne Gedankenstriche):
                     "evidence": str(a.get("evidence", "")).replace(" – ", ", "),
                     "to_improve": str(a.get("to_improve", "")).replace(" – ", ", ")})
     data["areas"] = out
-    data["next_steps"] = [str(s).replace(" – ", ", ") for s in data.get("next_steps", [])][:4]
+    data["next_steps"] = [str(s).replace(" – ", ", ") for s in data.get("next_steps", [])][:3]
+    for k in ("seniority", "seniority_note", "summary"):
+        data[k] = str(data.get(k, "")).replace(" – ", ", ")
     return data

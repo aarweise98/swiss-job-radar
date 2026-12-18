@@ -97,18 +97,19 @@
         </figcaption>
       </figure>
       <div class="assess-text">
-        <dl class="facts">
-          <div><dt>Einstufung</dt><dd>{{ assess.seniority }}</dd></div>
-          <div><dt>Berufserfahrung</dt><dd>{{ assess.years_experience|round(1)|string|replace('.0','')|replace('.',',') }} Jahre</dd></div>
-        </dl>
-        <p>{{ assess.summary }}</p>
-        {% if assess.next_steps %}
-        <h3>Was dich am meisten weiterbringt</h3>
-        <ol class="steps">{% for s in assess.next_steps %}<li>{{ s }}</li>{% endfor %}</ol>
-        {% endif %}
+        <div class="facts">
+          <div><span>Einstufung</span><b>{{ assess.seniority }}</b></div>
+          <div><span>Berufserfahrung</span><b>{{ assess.years_experience|round(1)|string|replace('.0','')|replace('.',',') }} Jahre</b></div>
+        </div>
+        {% if assess.seniority_note %}<p class="muted small">{{ assess.seniority_note }}</p>{% endif %}
+        <p class="summary">{{ assess.summary }}</p>
         <p class="muted small">Eingeordnet am {{ assess.at|date }}{% if assess.market_n %} anhand deiner {{ assess.market_n }} passendsten Stellen{% endif %}.</p>
       </div>
     </div>
+    {% if assess.next_steps %}
+    <h3 class="steps-title">Was dich am meisten weiterbringt</h3>
+    <ol class="stepcards">{% for s in assess.next_steps %}<li>{{ s }}</li>{% endfor %}</ol>
+    {% endif %}
     <div class="area-list">
       {% for a in assess.areas|sort(attribute='level', reverse=True) %}
       {% set gap = a.required - a.level %}

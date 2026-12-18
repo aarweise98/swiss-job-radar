@@ -174,25 +174,17 @@ async function testSource(key, btn) {
 }
 
 async function runAssessment(btn) {
-  if (!confirm("Dein Profil mit KI einordnen lassen? Das ist eine Anfrage bei deinem KI-Anbieter und dauert etwa eine Minute.")) return;
-  busy(btn, true, "Ordne ein …");
+  // two-step confirmation without a blocking browser dialog
+  if (!btn.dataset.armed) {
+    btn.dataset.armed = "1"; btn.dataset.orig = btn.textContent;
+    btn.textContent = "Kostet eine KI-Anfrage. Nochmal klicken zum Starten";
+    setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.orig; } }, 6000);
+    return;
+  }
+  delete btn.dataset.armed;
+  busy(btn, true, "Ordne ein … (etwa eine Minute)");
   const j = await post("/profile/assessment");
-  busy(btn, false);
+  busy(btn, false); btn.textContent = btn.dataset.orig;
   if (j.error) { alert(j.error); return; }
   location.reload();
 }
-
-// ---- job map ----
-document.addEventListener("DOMContentLoaded", () => {
-  const map = document.querySelector(".jobmap");
-  if (!map) return;
-  const pick = (k) => {
-    document.querySelectorAll(".mapgroup").forEach(g => g.hidden = g.dataset.k !== k);
-    map.querySelectorAll(".mk").forEach(m => m.classList.toggle("sel", m.dataset.k === k));
-  };
-  map.querySelectorAll(".mk").forEach(m => {
-    m.addEventListener("click", () => pick(m.dataset.k));
-    m.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(m.dataset.k); } });
-  });
-  pick("0");
-});

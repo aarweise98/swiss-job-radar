@@ -15,6 +15,11 @@
       <label>Wunsch-Umkreis (km)<input type="number" name="ideal_radius_km" value="{{ cfg.ideal_radius_km }}" min="0"></label>
       <label>Maximaler Umkreis (km)<input type="number" name="max_radius_km" value="{{ cfg.max_radius_km }}" min="5"></label>
     </div>
+    <label>Altersgruppe für die Gehaltsbänder
+      <select name="salary_age">
+        {% for v, n in [('-1','Alle Altersgruppen'),('1','bis 29 Jahre'),('2','30 bis 49 Jahre'),('3','ab 50 Jahren')] %}
+        <option value="{{ v }}" {{ 'selected' if (cfg.salary_age or '-1') == v }}>{{ n }}</option>{% endfor %}
+      </select></label>
     <p class="muted small">Bis zum Wunsch-Umkreis zählt der Fit voll. Danach sinkt die Priorität bis zum maximalen Umkreis auf 40 %; weiter entfernte Stellen werden ausgeblendet.</p>
     <fieldset><legend>Arbeitssprachen</legend>
       {% for code, name in [('de','Deutsch'),('en','Englisch'),('fr','Französisch'),('it','Italienisch')] %}

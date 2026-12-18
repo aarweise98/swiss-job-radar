@@ -40,7 +40,7 @@ def test_letter_files():
 
 def test_spider_svg():
     from app import skillmap
-    areas = [{"name": n, "demand": 40 + i, "coverage": 90 - 5 * i, "have": [], "missing": []}
-             for i, (n, _) in enumerate(skillmap.AREAS)]
+    areas = [{"name": n, "level": 3 + i % 4, "required": 5, "evidence": "Beleg"} for i, (n, _) in enumerate(skillmap.AREAS)]
     svg = skillmap.render_svg(areas)
-    assert svg.startswith("<svg") and svg.count('class="series') == 2 and "Branche &amp; Regulierung" in svg
+    assert svg.startswith("<svg") and "Branche &amp; Regulierung" in svg and svg.count("<polygon") == 5 + 3
+    assert "▲" in svg   # gap marker for areas 2+ below target

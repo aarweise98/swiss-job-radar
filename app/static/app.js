@@ -172,3 +172,27 @@ async function testSource(key, btn) {
     if (s.apply_url) out.appendChild(el("div", "Bewerbungslink: " + s.apply_url));
   }
 }
+
+async function runAssessment(btn) {
+  if (!confirm("Dein Profil mit KI einordnen lassen? Das ist eine Anfrage bei deinem KI-Anbieter und dauert etwa eine Minute.")) return;
+  busy(btn, true, "Ordne ein …");
+  const j = await post("/profile/assessment");
+  busy(btn, false);
+  if (j.error) { alert(j.error); return; }
+  location.reload();
+}
+
+// ---- job map ----
+document.addEventListener("DOMContentLoaded", () => {
+  const map = document.querySelector(".jobmap");
+  if (!map) return;
+  const pick = (k) => {
+    document.querySelectorAll(".mapgroup").forEach(g => g.hidden = g.dataset.k !== k);
+    map.querySelectorAll(".mk").forEach(m => m.classList.toggle("sel", m.dataset.k === k));
+  };
+  map.querySelectorAll(".mk").forEach(m => {
+    m.addEventListener("click", () => pick(m.dataset.k));
+    m.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(m.dataset.k); } });
+  });
+  pick("0");
+});

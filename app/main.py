@@ -38,6 +38,8 @@ SOURCE_RANK = {"workday": 0, "jobsch": 1, "arbeitsagentur": 2, "adzuna": 3, "lin
 async def lifespan(_app: FastAPI):
     init_db()
     cleanup_stale_tasks()
+    from . import salary
+    salary.warm_up()
     sched = None
     if config.SCHEDULER_ENABLED:
         from apscheduler.schedulers.background import BackgroundScheduler
@@ -56,11 +58,27 @@ app = FastAPI(title=config.APP_NAME, lifespan=lifespan, docs_url=None, redoc_url
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="jobradar_session",
                    max_age=60 * 60 * 24 * 30, same_site="lax", https_only=config.COOKIE_SECURE)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+def _asset_version() -> str:
+    """Changes whenever a static file changes, so browsers never keep an old stylesheet after a deploy."""
+    import hashlib
+    h = hashlib.sha1()
+    for p in sorted((BASE_DIR / "static").rglob("*")):
+        if p.is_file() and p.suffix in {".css", ".js"}:
+            h.update(p.read_bytes())
+    return h.hexdigest()[:10]
+
+
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
-templates.env.globals.update(app_name=config.APP_NAME, source_labels=SOURCE_LABELS, statuses=STATUSES)
+templates.env.globals.update(app_name=config.APP_NAME, source_labels=SOURCE_LABELS, statuses=STATUSES,
+                             asset_v=_asset_version())
 
 
 def _fmt_date(d):
+    if isinstance(d, str):
+        try:
+            d = datetime.fromisoformat(d)
+        except ValueError:
+            return d
     return d.strftime("%d.%m.%Y") if d else ""
 
 
@@ -279,6 +297,13 @@ def jobs_page(request: Request, user: User = Depends(current_user), db=Depends(g
     pages = max(1, (total + per_page - 1) // per_page)
     page = max(1, min(page, pages))
     items = items[(page - 1) * per_page: page * per_page]
+    from . import salary
+    pay = {}
+    if True:
+        for rep, _ in items:
+            b = salary.band(rep.job, cfg.get("salary_age", "-1"))
+            if b:
+                pay[rep.id] = salary.short_year(b)
 
     has_cv = db.scalar(select(Document.id).where(Document.user_id == user.id, Document.kind == "cv")) is not None
     last = db.scalar(select(TaskRun).where(TaskRun.user_id == user.id).order_by(TaskRun.id.desc()).limit(1))
@@ -286,7 +311,21 @@ def jobs_page(request: Request, user: User = Depends(current_user), db=Depends(g
               "sort": sort, "lang": lang}
     return render(request, "jobs.html", user, items=items, total=total, page=page, pages=pages,
                   params=params, qs=lambda **kw: urlencode({**params, **kw}), has_cv=has_cv,
-                  has_key=bool(user.ai_key_enc), last_task=last, cfg=cfg, ai_open=ai_open)
+                  has_key=bool(user.ai_key_enc), last_task=last, cfg=cfg, ai_open=ai_open, pay=pay)
+
+
+@app.get("/karte", response_class=HTMLResponse)
+def map_page(request: Request, user: User = Depends(current_user), db=Depends(get_db),
+             q: str = "", min_fit: int = 0, max_km: int | None = None, status: str = "aktiv"):
+    from . import jobmap
+    cfg = user.cfg()
+    items, max_km = _filtered_items(db, user, q, min_fit, max_km, status)
+    home = home_coords(user)
+    name = re.sub(r"^\d{4,5}\s+", "", cfg.get("home_location") or "").strip() or "Zuhause"
+    swiss = bool(home) and radar.build({"n": name, "la": home[0], "lo": home[1], "i": 25, "m": 60})["swiss"]
+    jmap = jobmap.build(home, name, swiss, float(cfg.get("ideal_radius_km", 25)), max_km, items)
+    return render(request, "map.html", user, jmap=jmap, total=len(items),
+                  params={"q": q, "min_fit": min_fit, "max_km": max_km, "status": status})
 
 
 def _own_uj(db, user: User, uj_id: int) -> UserJob:
@@ -297,13 +336,17 @@ def _own_uj(db, user: User, uj_id: int) -> UserJob:
 
 
 @app.get("/jobs/{uj_id}", response_class=HTMLResponse)
-def job_detail(request: Request, uj_id: int, user: User = Depends(current_user), db=Depends(get_db)):
+def job_detail(request: Request, uj_id: int, isco: str = "", user: User = Depends(current_user), db=Depends(get_db)):
+    from . import salary
     uj = _own_uj(db, user, uj_id)
     job = uj.job
     swiss_default = not re.search(r"\b(deutschland|germany)\b", norm(job.location_text)) and job.source != "arbeitsagentur"
     lang_default = uj.letter_lang or ("de" if job.language == "de" else "en")
+    cfg = user.cfg()
+    band = salary.band(job, cfg.get("salary_age", "-1"), isco or None)
     return render(request, "job.html", user, uj=uj, job=job, has_key=bool(user.ai_key_enc),
-                  swiss_default=swiss_default, lang_default=lang_default)
+                  swiss_default=swiss_default, lang_default=lang_default, band=band,
+                  posted_pay=salary.posted(job.description or ""), isco_groups=salary.GROUPS, chf=salary.chf)
 
 
 @app.post("/jobs/{uj_id}/status")
@@ -391,12 +434,7 @@ def overview(request: Request, alle: int = 0, user: User = Depends(current_user)
     applied = db.scalars(select(UserJob).where(UserJob.user_id == user.id,
                                                UserJob.status.in_(APPLIED))
                          .order_by(UserJob.updated_at.desc())).all()
-    from . import skillmap
-    cv, li = user_profile(db, user)
-    cfg = user.cfg()
-    sk = skillmap.analyse(db, user.id, profile_skills("\n".join([cv, li, cfg.get("profile_notes", "")]), cfg))
-    return render(request, "overview.html", user, svg=funnel.render_svg(links, totals), cfg=cfg,
-                  sk=sk, spider=skillmap.render_svg(sk["areas"]) if sk else None, has_cv=bool(cv.strip()),
+    return render(request, "overview.html", user, svg=funnel.render_svg(links, totals),
                   k=funnel.kpis(all_totals), totals=totals, nodes=funnel.NODES, alle=bool(alle),
                   links=sorted(links.items(), key=lambda kv: -kv[1]), applied=applied)
 
@@ -501,8 +539,48 @@ def profile_page(request: Request, user: User = Depends(current_user), db=Depend
     docs = db.scalars(select(Document).where(Document.user_id == user.id).order_by(Document.uploaded_at.desc())).all()
     cv, li = user_profile(db, user)
     cfg = user.cfg()
-    skills = sorted(profile_skills("\n".join([cv, li, cfg.get("profile_notes", "")]), cfg))
-    return render(request, "profile.html", user, docs=docs, cfg=cfg, skills=skills)
+    prof = profile_skills("\n".join([cv, li, cfg.get("profile_notes", "")]), cfg)
+    from . import skillmap
+    market = skillmap.analyse(db, user.id, prof) if cv.strip() else None
+    assess = cfg.get("skill_assessment")
+    spider = skillmap.render_svg(assess["areas"]) if assess and assess.get("areas") else None
+    stale = bool(assess) and assess.get("cv_hash") != _cv_hash(cv, li, cfg)
+    return render(request, "profile.html", user, docs=docs, cfg=cfg, skills=sorted(prof), market=market,
+                  assess=assess, spider=spider, stale=stale, has_key=bool(user.ai_key_enc), has_cv=bool(cv.strip()))
+
+
+def _cv_hash(cv: str, li: str, cfg: dict) -> str:
+    import hashlib
+    return hashlib.sha1("\n".join([cv, li, cfg.get("profile_notes", ""), *cfg.get("extra_skills", [])])
+                        .encode()).hexdigest()[:12]
+
+
+@app.post("/profile/assessment")
+def profile_assessment(user: User = Depends(current_user), db=Depends(get_db)):
+    """One AI call: realistic level per competence area next to what the user's target jobs expect."""
+    from . import skillmap
+    if not user.ai_key_enc:
+        return JSONResponse({"error": "Für die Einordnung brauchst du einen API-Key unter Einstellungen."}, status_code=400)
+    cv, li = user_profile(db, user)
+    if not cv.strip():
+        return JSONResponse({"error": "Bitte zuerst einen Lebenslauf hochladen."}, status_code=400)
+    cfg = user.cfg()
+    prof = profile_skills("\n".join([cv, li, cfg.get("profile_notes", "")]), cfg)
+    market = skillmap.analyse(db, user.id, prof) or {"n": 0, "titles": cfg.get("target_roles", []), "skills": []}
+    if not market.get("titles"):
+        market["titles"] = cfg.get("target_roles", [])
+    try:
+        res = ai.assess_profile(cfg, security.decrypt(user.ai_key_enc), cv, li, skillmap.AREAS, market)
+    except ai.AIError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    res["at"] = utcnow().isoformat(timespec="seconds")
+    res["cv_hash"] = _cv_hash(cv, li, cfg)
+    res["market_n"] = market.get("n", 0)
+    s = dict(user.settings or {})
+    s["skill_assessment"] = res
+    user.settings = s
+    db.commit()
+    return {"ok": True}
 
 
 @app.post("/profile/upload")
@@ -637,6 +715,7 @@ async def settings_save(request: Request, user: User = Depends(current_user), db
         flash(request, "Diese Workday-Links wurden nicht erkannt und ignoriert: " + ", ".join(bad), "error")
         s["workday_urls"] = [u for u in s["workday_urls"] if parse_workday_url(u)]
     s["seniority"] = str(form.get("seniority", "senior"))
+    s["salary_age"] = str(form.get("salary_age", "-1")) if str(form.get("salary_age", "-1")) in ("-1", "1", "2", "3") else "-1"
     s["sources"] = {k: bool(form.get(f"src_{k}")) for k in SOURCES}
     s["auto_crawl"] = bool(form.get("auto_crawl"))
     s["only_switzerland"] = bool(form.get("only_switzerland"))

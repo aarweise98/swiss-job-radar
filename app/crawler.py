@@ -50,7 +50,9 @@ def home_coords(user: User) -> tuple[float, float] | None:
 def score_user_job(uj: UserJob, job: Job, cfg: dict, profile: str, pskills: set, home) -> None:
     fit, details = compute_fit(job.title, job.description or "", profile, cfg, pskills)
     coords = (job.lat, job.lon) if job.lat is not None and job.lon is not None else None
-    dist, _ = nearest_distance(job.location_text, home, coords)
+    dist, near = nearest_distance(job.location_text, home, coords)
+    if coords is None and near:          # remember the place, e.g. for the map
+        job.lat, job.lon = near
     langs = set(cfg.get("languages", ["de", "en"]))
     lang = job.language or ""
     extra = required_languages(f"{job.title}\n{job.description}") - langs

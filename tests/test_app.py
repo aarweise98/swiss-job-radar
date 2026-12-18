@@ -142,10 +142,27 @@ def test_flow(client, monkeypatch):
         client.post("/jobs/1/status", headers=H, data={"status": st})
     r = client.get("/overview")
     assert r.status_code == 200 and "Verlauf deiner Bewerbungen" in r.text and "<svg" in r.text
-    assert "Interview" in r.text and "Dein Profil im Vergleich" in r.text
+    assert "Interview" in r.text
     # applications are hidden from the default list, but listed under "Meine Bewerbungen"
     assert "Lead PMO" not in client.get("/jobs").text
     assert "Lead PMO" in client.get("/jobs?status=bewerbungen").text
+    r = client.get("/karte?status=alle&max_km=0")
+    assert r.status_code == 200 and ("jobmap" in r.text or "Wohnort" in r.text)
+
+    # profile assessment (AI mocked) → radar on the profile page
+    def fake_assess(cfg, key, system, prompt, max_tokens=2000, model=None, effort=None):
+        assert "Skala 0–10" in prompt and "<zielstellen>" in prompt
+        return ('{"years_experience": 5, "seniority": "Mid-Level bis Senior", "summary": "Solide.", '
+                '"areas": [{"name": "BI & Reporting", "level": 6, "required": 6, "evidence": "Power BI", "to_improve": "x"},'
+                '{"name": "Führung & Stakeholder", "level": 4, "required": 7, "evidence": "wenig Führung", "to_improve": "y"}],'
+                '"next_steps": ["Führung belegen"]}')
+    monkeypatch.setattr(ai, "complete", fake_assess)
+    r = client.post("/profile/assessment", headers=H)
+    assert r.json()["ok"]
+    r = client.get("/profile")
+    assert "Einordnung deines Profils" in r.text and "scope-chart" in r.text and "Mid-Level bis Senior" in r.text
+    assert "wenig Führung" in r.text
+    monkeypatch.setattr(ai, "complete", fake_complete)
 
     # manual add by text
     r = client.post("/jobs/add", headers=H, data={"title": "Head of PMO", "company": "Roche", "location": "Kaiseraugst",

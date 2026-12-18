@@ -28,43 +28,6 @@
   {% endif %}
 </section>
 
-<section class="card">
-  <h2>Dein Profil im Vergleich zu deinen Stellen</h2>
-  {% if sk %}
-  <p class="muted small">Grundlage: die {{ sk.n }} Stellen mit der höchsten Priorität und einer Beschreibung, abgeglichen mit deinem Lebenslauf, deinem LinkedIn-Profil und deinen zusätzlichen Kompetenzen.</p>
-  <div class="skill-grid">
-    <div>
-      <div class="legend">
-        <span><i style="background:#257de0"></i>Abdeckung durch dein Profil</span>
-        <span><i style="background:#f47230"></i>Nachfrage in deinen Stellen</span>
-      </div>
-      <div class="spider-wrap">{{ spider|safe }}</div>
-      <p class="muted small">Stärke: Blau ist hoch. Lücke: Orange ist hoch und Blau niedrig. Fahre über einen Punkt für die Zahlen.</p>
-    </div>
-    <div class="skill-lists">
-      <h3>Deine Stärken</h3>
-      <p class="muted small">Am häufigsten gefragt und in deinem Profil vorhanden</p>
-      <ul class="bars">{% for s, p in sk.strengths %}<li><span>{{ s }}</span><b style="--w:{{ p }}%" class="have"></b><em>{{ p }} %</em></li>{% endfor %}</ul>
-      <h3>Häufig gefragt, fehlt im Profil</h3>
-      {% if sk.gaps %}
-      <p class="muted small">Prozent = Anteil deiner Stellen, die das verlangen</p>
-      <ul class="bars">{% for s, p in sk.gaps %}<li><span>{{ s }}</span><b style="--w:{{ p }}%" class="miss"></b><em>{{ p }} %</em></li>{% endfor %}</ul>
-      <p class="muted small">Kannst du etwas davon, es steht nur nicht im CV? Trag es unter <a href="/settings">Einstellungen → Zusätzliche Kompetenzen</a> ein.</p>
-      {% else %}<p class="muted small">Keine nennenswerten Lücken gefunden.</p>{% endif %}
-    </div>
-  </div>
-  <details class="table-view"><summary>Als Tabelle</summary>
-    <table class="docs"><thead><tr><th>Bereich</th><th class="num-col">Nachfrage</th><th class="num-col">Abdeckung</th><th>Im Profil</th><th>Fehlt</th></tr></thead>
-    <tbody>{% for a in sk.areas %}<tr><td>{{ a.name }}</td><td class="num-col">{{ a.demand }} %</td><td class="num-col">{{ a.coverage }} %</td>
-      <td>{{ a.have|join(', ') or '–' }}</td><td>{{ a.missing|join(', ') or '–' }}</td></tr>{% endfor %}</tbody></table>
-  </details>
-  {% elif not has_cv %}
-    <p class="empty">Lade unter <a href="/profile">Profil &amp; CV</a> deinen Lebenslauf hoch, dann siehst du hier deine Stärken und Lücken.</p>
-  {% else %}
-    <p class="empty">Noch zu wenige Stellen mit Beschreibung. Starte eine Suche, dann entsteht hier dein Profilvergleich.</p>
-  {% endif %}
-</section>
-
 {% if links %}
 <section class="card">
   <h2>Bewerbungsverlauf als Tabelle</h2>

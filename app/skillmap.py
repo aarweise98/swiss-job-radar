@@ -31,7 +31,6 @@ AREAS: list[tuple[str, list[str]]] = [
 assert {s for _, ss in AREAS for s in ss} <= set(SKILLS)
 
 MARKET_SIZE = 150     # top postings by priority that define "your market"
-COLORS = {"coverage": "#257de0", "demand": "#f47230"}
 
 
 def analyse(db, user_id: int, prof_skills: set[str]) -> dict | None:
@@ -65,43 +64,86 @@ def analyse(db, user_id: int, prof_skills: set[str]) -> dict | None:
     pct = lambda c: round(100 * c / n)  # noqa: E731
     strengths = [(s, pct(c)) for s, c in per_skill.most_common() if s in prof_skills][:8]
     gaps = [(s, pct(c)) for s, c in per_skill.most_common() if s not in prof_skills and c >= 2][:8]
-    return {"n": n, "areas": areas, "strengths": strengths, "gaps": gaps}
+    titles = []
+    for uj in rows:
+        t = uj.job.title.strip()
+        if t and t not in titles:
+            titles.append(t)
+        if len(titles) >= 30:
+            break
+    return {"n": n, "areas": areas, "strengths": strengths, "gaps": gaps, "titles": titles,
+            "skills": [(s, pct(c)) for s, c in per_skill.most_common(25)]}
 
 
-def render_svg(areas: list[dict], size: int = 560) -> str:
-    w, h = size + 330, size
-    cx, cy, r = w / 2, h / 2, size / 2 - 64
+YOU, TARGET = "#22b88d", "#e07f2e"      # validated pair on the navy scope (OKLab ΔE 23.6, CVD 11.1)
+RING_NAMES = {2: "Grundlagen", 4: "Praxis", 6: "Senior", 8: "Expertise", 10: "Spitze"}
+
+
+def _fmt(v: float) -> str:
+    return f"{v:.1f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def render_svg(areas: list[dict]) -> str:
+    """Radar chart in the style of the sign-in scope: navy, dotted rings, a bright trace for the profile
+    and a dashed trace for what the target jobs expect. Scale 0–10. Self-styled, no CSS needed."""
+    w, h = 1000, 700
+    cx, cy, r = w / 2, h / 2 + 6, 240
     k = len(areas)
 
-    def pt(i: int, v: float) -> tuple[float, float]:
-        a = -math.pi / 2 + 2 * math.pi * i / k
-        return cx + r * v / 100 * math.cos(a), cy + r * v / 100 * math.sin(a)
+    def ang(i: int) -> float:
+        return -math.pi / 2 + 2 * math.pi * i / k
 
-    out = [f'<svg class="spider" viewBox="0 0 {w} {h}" role="img" '
-           f'aria-label="Netzdiagramm: Nachfrage in deinen Stellen und Abdeckung durch dein Profil je Kompetenzbereich">']
-    for lvl in (25, 50, 75, 100):
+    def pt(i: int, v: float) -> tuple[float, float]:
+        return cx + r * v / 10 * math.cos(ang(i)), cy + r * v / 10 * math.sin(ang(i))
+
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" class="scope-chart" viewBox="0 0 {w} {h}" role="img" font-family="Schibsted Grotesk, system-ui, sans-serif" '
+         f'aria-label="Netzdiagramm: dein Niveau und das Niveau, das deine Zielstellen erwarten, je Kompetenzbereich, Skala 0 bis 10">',
+         '<defs><radialGradient id="scopeBg" cx="50%" cy="48%" r="70%"><stop offset="0" stop-color="#163a54"/>'
+         '<stop offset="1" stop-color="#0f2a3d"/></radialGradient>'
+         '<filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter></defs>',
+         f'<rect width="{w}" height="{h}" rx="18" fill="url(#scopeBg)"/>']
+    for lvl in (2, 4, 6, 8, 10):
         ring = " ".join(f"{x:.1f},{y:.1f}" for x, y in (pt(i, lvl) for i in range(k)))
-        out.append(f'<polygon class="grid" points="{ring}"/>')
-        x, y = pt(0, lvl)
-        out.append(f'<text class="tick" x="{x - 7:.1f}" y="{y + 12:.1f}" text-anchor="end">{lvl} %</text>')
+        dash = "2 6" if lvl == 10 else "1 5" if lvl != 6 else "4 4"
+        width = 1.3 if lvl == 6 else 1
+        o.append(f'<polygon points="{ring}" fill="none" stroke="#3a6787" stroke-width="{width}" stroke-dasharray="{dash}"/>')
+    for i in range(k):
+        x, y = pt(i, 10)
+        o.append(f'<line x1="{cx:.1f}" y1="{cy:.1f}" x2="{x:.1f}" y2="{y:.1f}" stroke="#2d5573" stroke-width=".8" stroke-dasharray="1 6"/>')
+    # ring names along the first gap between axes
+    a_mid = ang(0) - math.pi / k
+    for lvl, name in RING_NAMES.items():
+        x = cx + r * lvl / 10 * math.cos(a_mid) * math.cos(math.pi / k)
+        y = cy + r * lvl / 10 * math.sin(a_mid) * math.cos(math.pi / k)
+        o.append(f'<text x="{x + 4:.1f}" y="{y - 3:.1f}" fill="#8fb0c4" font-size="13" letter-spacing=".02em" '
+                 f'stroke="#12324a" stroke-width="4" paint-order="stroke" stroke-linejoin="round">{lvl} {name}</text>')
+
+    req = " ".join(f"{x:.1f},{y:.1f}" for x, y in (pt(i, a["required"]) for i, a in enumerate(areas)))
+    you = " ".join(f"{x:.1f},{y:.1f}" for x, y in (pt(i, a["level"]) for i, a in enumerate(areas)))
+    o.append(f'<polygon points="{req}" fill="none" stroke="{TARGET}" stroke-width="2" stroke-dasharray="7 5" stroke-linejoin="round"/>')
+    o.append(f'<polygon points="{you}" fill="none" stroke="{YOU}" stroke-width="9" opacity=".28" filter="url(#glow)"/>')
+    o.append(f'<polygon points="{you}" fill="none" stroke="{YOU}" stroke-width="2.6" stroke-linejoin="round"/>')
+
     for i, a in enumerate(areas):
-        x, y = pt(i, 100)
-        out.append(f'<line class="axis" x1="{cx:.1f}" y1="{cy:.1f}" x2="{x:.1f}" y2="{y:.1f}"/>')
-        lx, ly = pt(i, 116)
-        c = math.cos(-math.pi / 2 + 2 * math.pi * i / k)
-        anchor = "middle" if abs(c) < 0.2 else ("start" if c > 0 else "end")
-        dy = -4 if ly < cy - r * 0.9 else (12 if ly > cy + r * 0.9 else 4)
-        out.append(f'<text class="area" x="{lx:.1f}" y="{ly + dy:.1f}" text-anchor="{anchor}">{escape(a["name"])}</text>')
-    for key in ("demand", "coverage"):
-        poly = " ".join(f"{x:.1f},{y:.1f}" for x, y in (pt(i, a[key]) for i, a in enumerate(areas)))
-        out.append(f'<polygon class="series {key}" points="{poly}" stroke="{COLORS[key]}" fill="{COLORS[key]}"/>')
-    for key in ("demand", "coverage"):
-        for i, a in enumerate(areas):
-            x, y = pt(i, a[key])
-            tip = (f'{a["name"]}: in {a["demand"]} % deiner Stellen gefragt, '
-                   f'Abdeckung durch dein Profil {a["coverage"]} %')
-            out.append(f'<g class="dot"><circle cx="{x:.1f}" cy="{y:.1f}" r="12" fill="transparent"/>'
-                       f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4.5" fill="{COLORS[key]}" class="mark"/>'
-                       f'<title>{escape(tip)}</title></g>')
-    out.append("</svg>")
-    return "".join(out)
+        tip = escape(f'{a["name"]}: du {_fmt(a["level"])} von 10, deine Zielstellen erwarten {_fmt(a["required"])}. '
+                     f'{a.get("evidence", "")}')
+        rx, ry = pt(i, a["required"])
+        yx, yy = pt(i, a["level"])
+        o.append(f'<g><title>{tip}</title>'
+                 f'<circle cx="{rx:.1f}" cy="{ry:.1f}" r="4" fill="#0f2a3d" stroke="{TARGET}" stroke-width="2"/>'
+                 f'<circle cx="{yx:.1f}" cy="{yy:.1f}" r="5.5" fill="{YOU}" stroke="#0f2a3d" stroke-width="2"/>'
+                 f'<circle cx="{yx:.1f}" cy="{yy:.1f}" r="16" fill="transparent"/></g>')
+        lx, ly = pt(i, 11.4)
+        c = math.cos(ang(i))
+        anchor = "middle" if abs(c) < 0.25 else ("start" if c > 0 else "end")
+        top = math.sin(ang(i)) < -0.9
+        bottom = math.sin(ang(i)) > 0.9
+        y0 = ly - 26 if top else ly + 8 if bottom else ly - 8
+        gap = a["required"] - a["level"]
+        marker = (f'<tspan fill="{TARGET}">▲ </tspan>' if gap >= 1.5 else "")
+        o.append(f'<text x="{lx:.1f}" y="{y0:.1f}" text-anchor="{anchor}" fill="#eef5f8" font-size="19" font-weight="620">'
+                 f'{marker}{escape(a["name"])}</text>')
+        o.append(f'<text x="{lx:.1f}" y="{y0 + 23:.1f}" text-anchor="{anchor}" fill="#9fbccd" font-size="16">du <tspan fill="#eef5f8" font-weight="650">{_fmt(a["level"])}</tspan>'
+                 f'  ·  Ziel <tspan fill="#eef5f8" font-weight="650">{_fmt(a["required"])}</tspan></text>')
+    o.append("</svg>")
+    return "".join(o)

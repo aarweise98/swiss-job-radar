@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Karte – {{ app_name }}{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>Karte <span class="muted">({{ total }})</span></h1></div>
+<form class="filters" method="get" action="/karte">
+  <input name="q" value="{{ params.q }}" placeholder="Titel, Firma, Ort …">
+  <label>Fit ≥ <input type="number" name="min_fit" value="{{ params.min_fit }}" min="0" max="100" step="5" class="num"></label>
+  <label>≤ <input type="number" name="max_km" value="{{ params.max_km }}" min="0" step="10" class="num"> km</label>
+  <select name="status">
+    <option value="aktiv" {{ 'selected' if params.status=='aktiv' }}>Offen (ohne Bewerbungen)</option>
+    <option value="bewerbungen" {{ 'selected' if params.status=='bewerbungen' }}>Meine Bewerbungen</option>
+    <option value="alle" {{ 'selected' if params.status=='alle' }}>Alle</option>
+  </select>
+  <button>Filtern</button>
+</form>
+{% if jmap %}
+<div class="mapview">
+  <figure class="mapfig">
+    {{ jmap.svg|safe }}
+    <figcaption class="maplegend">
+      <span><i style="background:#22b88d"></i>Fit ab 70 %</span>
+      <span><i style="background:#7fcfb2"></i>50 bis 69 %</span>
+      <span><i style="background:#5d7f96"></i>unter 50 %</span>
+      <span class="muted">Grösse = Zahl der Stellen am Ort{% if jmap.no_place %} · {{ jmap.no_place }} ohne bekannten Ort nicht auf der Karte{% endif %}</span>
+    </figcaption>
+  </figure>
+  <aside class="mappanel" aria-live="polite">
+    <p class="muted small" id="maphint">{{ jmap.shown }} Stellen an {{ jmap.clusters|length }} Orten. Wähle einen Punkt auf der Karte.</p>
+    {% for c in jmap.clusters %}
+    <section class="mapgroup" data-k="{{ c.k }}" {% if not loop.first %}hidden{% endif %}>
+      <h3>{{ c.place or 'Ort' }} <span class="muted">{{ c.km }} km · {{ c.n }} Stelle{{ 'n' if c.n > 1 }}</span></h3>
+      <ul>{% for uj in c.jobs %}{% set f = uj.ai_fit if uj.ai_fit is not none else uj.fit %}
+        <li><a href="/jobs/{{ uj.id }}">{{ uj.job.title }}</a>
+          <span class="muted">{{ uj.job.company }}</span>
+          <b class="fitchip {{ 'hi' if f >= 70 else 'mid' if f >= 50 else 'lo' }}">{{ f|round|int }} %</b></li>
+      {% endfor %}</ul>
+    </section>
+    {% endfor %}
+  </aside>
+</div>
+{% else %}
+<div class="joblist"><p class="empty">Für die Karte fehlt dein Wohnort. Trag ihn unter <a href="/settings">Einstellungen</a> ein.</p></div>
+{% endif %}
+{% endblock %}

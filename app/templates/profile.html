@@ -73,4 +73,75 @@
     </form>
   </section>
 </div>
+
+<section class="card assess">
+  <div class="assess-head">
+    <div>
+      <h2>Einordnung deines Profils</h2>
+      <p class="muted small">Dein Niveau je Kompetenzbereich auf einer Skala von 0 bis 10, daneben das Niveau, das deine Zielstellen erwarten.
+        Die KI bewertet streng nach Belegen im Lebenslauf und nach deinen Berufsjahren.</p>
+    </div>
+    {% if has_key and has_cv %}
+    <button class="{{ 'primary' if not assess or stale }}" onclick="runAssessment(this)">{{ 'Neu einschätzen' if assess else 'Profil einordnen lassen' }}</button>
+    {% endif %}
+  </div>
+  {% if assess %}
+    {% if stale %}<p class="flash info small">Dein Lebenslauf oder deine Zusatzangaben haben sich seit der letzten Einordnung geändert.</p>{% endif %}
+    <div class="assess-grid">
+      <figure class="scope-figure">
+        {{ spider|safe }}
+        <figcaption class="scope-legend">
+          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#22b88d" stroke-width="2.6"/><circle cx="13" cy="5" r="4" fill="#22b88d"/></svg>Dein Niveau</span>
+          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#e07f2e" stroke-width="2" stroke-dasharray="5 4"/><circle cx="13" cy="5" r="3.2" fill="#fff" stroke="#e07f2e" stroke-width="2"/></svg>Erwartung deiner Zielstellen</span>
+          <span><b class="gapmark">▲</b>Lücke von 1,5 Punkten oder mehr</span>
+        </figcaption>
+      </figure>
+      <div class="assess-text">
+        <dl class="facts">
+          <div><dt>Einstufung</dt><dd>{{ assess.seniority }}</dd></div>
+          <div><dt>Berufserfahrung</dt><dd>{{ assess.years_experience|round(1)|string|replace('.0','')|replace('.',',') }} Jahre</dd></div>
+        </dl>
+        <p>{{ assess.summary }}</p>
+        {% if assess.next_steps %}
+        <h3>Was dich am meisten weiterbringt</h3>
+        <ol class="steps">{% for s in assess.next_steps %}<li>{{ s }}</li>{% endfor %}</ol>
+        {% endif %}
+        <p class="muted small">Eingeordnet am {{ assess.at|date }}{% if assess.market_n %} anhand deiner {{ assess.market_n }} passendsten Stellen{% endif %}.</p>
+      </div>
+    </div>
+    <div class="area-list">
+      {% for a in assess.areas|sort(attribute='level', reverse=True) %}
+      {% set gap = a.required - a.level %}
+      <article class="area-row">
+        <div class="area-name">{{ a.name }}</div>
+        <div class="area-meter" role="img" aria-label="{{ a.name }}: du {{ a.level }}, Ziel {{ a.required }} von 10">
+          <span class="you" style="width: {{ a.level * 10 }}%"></span>
+          <span class="target" style="left: {{ a.required * 10 }}%"></span>
+        </div>
+        <div class="area-nums">{{ a.level|string|replace('.0','')|replace('.',',') }} <span class="muted">/ Ziel {{ a.required|string|replace('.0','')|replace('.',',') }}</span>
+          {% if gap >= 1.5 %}<b class="gapmark" title="Deutliche Lücke">▲</b>{% elif gap <= -1.5 %}<b class="plusmark" title="Deutlich über der Erwartung">●</b>{% endif %}</div>
+        <p class="area-why">{{ a.evidence }}{% if a.to_improve %} <span class="muted">Nächster Schritt: {{ a.to_improve }}</span>{% endif %}</p>
+      </article>
+      {% endfor %}
+    </div>
+    <details class="table-view"><summary>Als Tabelle</summary>
+      <table class="docs"><thead><tr><th>Bereich</th><th class="num-col">Du</th><th class="num-col">Ziel</th><th>Begründung</th></tr></thead>
+      <tbody>{% for a in assess.areas %}<tr><td>{{ a.name }}</td><td class="num-col">{{ a.level }}</td><td class="num-col">{{ a.required }}</td><td>{{ a.evidence }}</td></tr>{% endfor %}</tbody></table>
+    </details>
+  {% elif not has_cv %}
+    <p class="empty">Lade zuerst deinen Lebenslauf hoch.</p>
+  {% elif not has_key %}
+    <p class="empty">Für die Einordnung brauchst du einen API-Key unter <a href="/settings">Einstellungen</a>.</p>
+  {% else %}
+    <p class="empty">Noch keine Einordnung. Sie kostet eine KI-Anfrage und dauert etwa eine Minute.</p>
+  {% endif %}
+
+  {% if market and market.gaps %}
+  <div class="kw-gaps">
+    <h3>Oft verlangt, im Lebenslauf nicht gefunden</h3>
+    <p class="muted small">Anteil deiner {{ market.n }} passendsten Stellen, die das nennen. Kannst du es, steht es nur nicht im CV? Dann ergänze es unter Einstellungen → Zusätzliche Kompetenzen.</p>
+    <ul class="bars">{% for s, p in market.gaps %}<li><span>{{ s }}</span><b style="--w:{{ p }}%" class="miss"></b><em>{{ p }} %</em></li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+</section>
 {% endblock %}

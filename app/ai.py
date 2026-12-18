@@ -230,3 +230,77 @@ Gib nur den Brieftext zurück, ohne Kommentar davor oder danach."""
         text = text.replace("ß", "ss")
     text = re.sub(r"\s+[–—]\s+", ", ", text)    # dashes read as AI-written
     return text
+
+
+ASSESS_SYSTEM = (
+    "Du bist eine erfahrene Personalberaterin für Data-, IT- und Projektrollen in der Schweiz. Du ordnest "
+    "Profile nüchtern und realistisch ein, so wie es ein strenger Hiring Manager täte. Du schmeichelst nicht. "
+    "Antworte ausschliesslich mit gültigem JSON."
+)
+
+
+def assess_profile(cfg: dict, api_key: str, cv_text: str, linkedin_text: str,
+                   areas: list[tuple[str, list[str]]], market: dict) -> dict:
+    """Rate the profile per competence area on a calibrated 0–10 scale, next to what the target postings need."""
+    area_lines = "\n".join(f"- {name}: {', '.join(skills)}" for name, skills in areas)
+    titles = "\n".join(f"- {t}" for t in market.get("titles", [])[:30])
+    asked = ", ".join(f"{s} ({p} %)" for s, p in market.get("skills", [])[:25])
+    prompt = f"""{_profile_block(cv_text, linkedin_text, cfg)}
+
+Heute ist der {date.today():%d.%m.%Y}.
+
+<zielstellen>
+Die Person sucht vor allem solche Stellen (Titel der {market.get('n', 0)} passendsten Treffer):
+{titles}
+Häufig verlangte Kompetenzen (Anteil der Stellen): {asked}
+</zielstellen>
+
+Bewerte jeden dieser Kompetenzbereiche:
+{area_lines}
+
+Skala 0–10 (gilt für "level" und "required"):
+0 = keine Berührung
+2 = Grundlagen: Ausbildung, Kurs oder Zertifikat ohne nennenswerte Praxis
+4 = Praxis in Projekten, überwiegend unter Anleitung, bis etwa 2 Jahre
+6 = eigenständig und belastbar über mehrere Jahre mit erkennbaren Ergebnissen (typisches Senior-Niveau)
+8 = ausgewiesene Expertise: verantwortet das Thema in einer grösseren Organisation, leitet andere darin an, meist 8+ Jahre
+10 = Spitzenniveau, im Markt als Referenz bekannt
+
+Regeln:
+- Ermittle zuerst die Berufsjahre seit dem ersten Abschluss. Studium, Praktika und Werkstudentenjobs zählen höchstens halb.
+- Werte über 6 setzen in der Regel mehr als 6 Berufsjahre im jeweiligen Thema voraus, Werte über 8 zusätzlich klare Belege für Verantwortung oder Führung.
+- Nur was der Lebenslauf konkret belegt, zählt. Schlagworte, Jobtitel und Selbstbeschreibungen ohne Beleg zählen wenig, Zertifikate allein höchstens 3.
+- "required" ist das Niveau, das die typischen Zielstellen oben in diesem Bereich erwarten (nicht das Maximum einzelner Ausreisser).
+- Ein realistisches Profil hat klare Schwerpunkte und deutliche Schwächen. Gib halbe Punkte nur, wenn nötig.
+
+Gib genau dieses JSON zurück (Texte auf Deutsch, knapp, ohne Gedankenstriche):
+{{"years_experience": <Zahl>,
+  "seniority": "<z. B. Mid-Level, Senior, Lead – kurz begründet>",
+  "summary": "<2–3 Sätze nüchterne Einordnung: wo die Person im Markt steht>",
+  "areas": [{{"name": "<Bereich exakt wie oben>", "level": <0-10>, "required": <0-10>,
+              "evidence": "<1 Satz: worauf der Wert beruht>", "to_improve": "<1 Satz: was für den nächsten Punkt fehlt>"}}],
+  "next_steps": ["<konkreter Schritt mit grösster Wirkung>", "<…>", "<…>"]}}"""
+    model, effort = task_model(cfg, "eval")
+    raw = complete(cfg, api_key, ASSESS_SYSTEM, prompt, max_tokens=16000, model=model, effort=effort)
+    m = re.search(r"\{.*\}", raw, re.S)
+    if not m:
+        raise AIError("Die KI-Antwort enthielt kein JSON.")
+    try:
+        data = json.loads(m.group(0))
+    except json.JSONDecodeError as e:
+        raise AIError(f"Die KI-Antwort war kein gültiges JSON: {e}") from e
+    by_name = {a.get("name"): a for a in data.get("areas", []) if isinstance(a, dict)}
+    out = []
+    for name, _ in areas:
+        a = by_name.get(name, {})
+        def num(v):
+            try:
+                return max(0.0, min(10.0, float(v)))
+            except (TypeError, ValueError):
+                return 0.0
+        out.append({"name": name, "level": num(a.get("level")), "required": num(a.get("required")),
+                    "evidence": str(a.get("evidence", "")).replace(" – ", ", "),
+                    "to_improve": str(a.get("to_improve", "")).replace(" – ", ", ")})
+    data["areas"] = out
+    data["next_steps"] = [str(s).replace(" – ", ", ") for s in data.get("next_steps", [])][:4]
+    return data

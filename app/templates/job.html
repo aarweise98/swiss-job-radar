@@ -77,6 +77,39 @@
       </div>
     </section>
 
+
+    <section class="card pay">
+      <h2>Gehalt</h2>
+      {% if posted_pay %}<p><b>In der Ausschreibung:</b> {{ posted_pay }}</p>{% endif %}
+      {% if band %}
+      {% set lo, hi = band.p10 or band.p25, band.p90 or band.p75 %}
+      {% set span = (hi - lo) or 1 %}
+      <p class="muted small">Marktübliches Band für diese Art Stelle, Bruttolohn Vollzeit pro Jahr (12 × Monatslohn inkl. 13. Monatslohn).</p>
+      <div class="payband" role="img" aria-label="Lohnband: Mitte CHF {{ chf(band.p50 * 12) }} pro Jahr, mittlere Hälfte CHF {{ chf(band.p25 * 12) }} bis {{ chf(band.p75 * 12) }}">
+        <span class="whisker" style="left:0; right:0"></span>
+        <span class="iqr" style="left: {{ (band.p25 - lo) / span * 100 }}%; right: {{ (hi - band.p75) / span * 100 }}%"></span>
+        <span class="median" style="left: {{ (band.p50 - lo) / span * 100 }}%"></span>
+      </div>
+      <div class="payscale">
+        <span>{{ chf(lo * 12) }}</span>
+        <span class="mid">Mitte <b>{{ chf(band.p50 * 12) }}</b></span>
+        <span>{{ chf(hi * 12) }}</span>
+      </div>
+      <p class="paymain">Die mittlere Hälfte verdient <b>CHF {{ chf(band.p25 * 12) }} bis {{ chf(band.p75 * 12) }}</b> pro Jahr
+        <span class="muted">(CHF {{ chf(band.p25) }} bis {{ chf(band.p75) }} pro Monat)</span>.</p>
+      <form method="get" class="paygroup">
+        <label class="small">Berufsgruppe
+          <select name="isco" onchange="this.form.submit()">
+            {% for code, name in isco_groups.items() %}<option value="{{ code }}" {{ 'selected' if code == band.group }}>{{ code }} {{ name }}</option>{% endfor %}
+          </select></label>
+      </form>
+      <p class="muted small">{{ band.region }}, {{ band.age }}. Quelle: {{ band.source }} {{ band.year }}. Das ist ein Marktwert für die Berufsgruppe, kein Angebot dieser Firma.
+        Grosse Firmen, Pharma und Banken zahlen oft über der Mitte. Die Altersgruppe stellst du unter Einstellungen ein.</p>
+      {% elif not posted_pay %}
+      <p class="muted small">Die Lohndaten des BFS sind gerade nicht verfügbar. Versuch es später noch einmal.</p>
+      {% endif %}
+    </section>
+
     <section class="card">
       <h2>Notizen</h2>
       <textarea id="notes" rows="4">{{ uj.notes }}</textarea>

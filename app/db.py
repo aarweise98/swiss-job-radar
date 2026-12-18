@@ -26,6 +26,7 @@ DEFAULT_SETTINGS: dict = {
     # where the portals should search
     "search_locations": ["Basel"],
     "ideal_radius_km": 25,
+    "salary_age": "-1",      # age group for the BFS salary bands: -1 all, 1 ≤29, 2 30–49, 3 ≥50
     "max_radius_km": 120,
     "languages": ["de", "en"],
     "search_terms": [

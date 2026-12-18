@@ -47,6 +47,7 @@
   <button>Filtern</button>
 </form>
 
+
 {% if items %}<div class="joblist">
 {% for uj, others in items %}
   {% set j = uj.job %}
@@ -62,6 +63,7 @@
         <b>{{ j.company }}</b><span>{{ j.location_text }}</span>
         {% if uj.distance_km is not none %}<span class="km {{ 'far' if uj.distance_km > cfg.max_radius_km else '' }}">{{ uj.distance_km|round|int }} km entfernt</span>{% endif %}
         {% if j.posted_at %}<span>seit {{ j.posted_at|date }}</span>{% endif %}
+        {% if pay.get(uj.id) %}<span class="paychip" title="Mittlere Hälfte der Löhne für diese Berufsgruppe und Region pro Jahr (BFS)">≈ {{ pay[uj.id] }}</span>{% endif %}
       </div>
       <div class="tags">
         <span class="tag src">{{ source_labels.get(j.source, j.source) }}</span>
@@ -88,6 +90,7 @@
 {% else %}
 <div class="joblist"><p class="empty">Keine Stellen für diese Filter. {% if has_cv %}Starte eine Suche mit „Jetzt suchen“ oder lockere die Filter.{% else %}Lade zuerst deinen Lebenslauf hoch.{% endif %}</p></div>
 {% endif %}
+
 
 {% if pages > 1 %}
 <nav class="pager">

@@ -83,11 +83,17 @@ def _fmt(v: float) -> str:
     return f"{v:.1f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
-def render_svg(areas: list[dict]) -> str:
-    """Radar chart in the style of the sign-in scope: navy, dotted rings, a bright trace for the profile
-    and a dashed trace for what the target jobs expect. Scale 0–10. Self-styled, no CSS needed."""
-    w, h = 1000, 700
-    cx, cy, r = w / 2, h / 2 + 6, 240
+SHORT = {"Projekt- & Programmsteuerung": "Projekte", "Agile & Transformation": "Agile", "BI & Reporting": "BI",
+         "Datenplattform & Cloud": "Plattform", "Analyse & Programmierung": "Analyse",
+         "Data Governance & Strategie": "Governance", "Branche & Regulierung": "Branche",
+         "Führung & Stakeholder": "Führung"}
+
+
+def render_svg(areas: list[dict], compact: bool = False) -> str:
+    """Radar chart: dotted rings, a solid trace for the profile and a dashed trace for what the target jobs
+    expect. Scale 0–10. Self-styled, no CSS needed. compact=True: phone layout with short labels."""
+    w, h = (720, 600) if compact else (1000, 700)
+    cx, cy, r = w / 2, h / 2 + 6, (175 if compact else 240)
     k = len(areas)
 
     def ang(i: int) -> float:
@@ -121,7 +127,9 @@ def render_svg(areas: list[dict]) -> str:
     for lvl, name in RING_NAMES.items():
         x = cx + r * lvl / 10 * math.cos(a_mid) * math.cos(math.pi / k)
         y = cy + r * lvl / 10 * math.sin(a_mid) * math.cos(math.pi / k)
-        o.append(f'<text x="{x + 4:.1f}" y="{y - 3:.1f}" fill="#6b7f8c" font-size="13" letter-spacing=".02em" '
+        if compact and lvl not in (6, 10):
+            continue
+        o.append(f'<text x="{x + 4:.1f}" y="{y - 3:.1f}" fill="#6b7f8c" font-size="{20 if compact else 13}" letter-spacing=".02em" '
                  f'stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">{lvl} {name}</text>')
 
     for i, a in enumerate(areas):
@@ -133,7 +141,7 @@ def render_svg(areas: list[dict]) -> str:
                  f'<circle cx="{rx:.1f}" cy="{ry:.1f}" r="4" fill="#ffffff" stroke="{TARGET}" stroke-width="2"/>'
                  f'<circle cx="{yx:.1f}" cy="{yy:.1f}" r="5.5" fill="{YOU}" stroke="#ffffff" stroke-width="2"/>'
                  f'<circle cx="{yx:.1f}" cy="{yy:.1f}" r="16" fill="transparent"/></g>')
-        lx, ly = pt(i, 11.4)
+        lx, ly = pt(i, 11.9 if compact else 11.4)
         c = math.cos(ang(i))
         anchor = "middle" if abs(c) < 0.25 else ("start" if c > 0 else "end")
         top = math.sin(ang(i)) < -0.9
@@ -141,6 +149,10 @@ def render_svg(areas: list[dict]) -> str:
         y0 = ly - 26 if top else ly + 8 if bottom else ly - 8
         gap = a["required"] - a["level"]
         marker = (f'<tspan fill="{TARGET}">▲ </tspan>' if gap >= 1.5 else "")
+        if compact:
+            o.append(f'<text x="{lx:.1f}" y="{ly + 9:.1f}" text-anchor="{anchor}" fill="#10202c" font-size="25" '
+                     f'font-weight="650">{marker}{escape(SHORT.get(a["name"], a["name"]))}</text>')
+            continue
         o.append(f'<text x="{lx:.1f}" y="{y0:.1f}" text-anchor="{anchor}" fill="#10202c" font-size="19" font-weight="620">'
                  f'{marker}{escape(a["name"])}</text>')
         o.append(f'<text x="{lx:.1f}" y="{y0 + 23:.1f}" text-anchor="{anchor}" fill="#586a78" font-size="16">du <tspan fill="#10202c" font-weight="650">{_fmt(a["level"])}</tspan>'

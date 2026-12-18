@@ -19,6 +19,7 @@
   {% if last_task.status == 'error' %}<span class="bad">mit Fehler beendet</span>{% else %}{{ (last_task.log or '').split('\n')[-1][9:] }}{% endif %}</p>
 {% endif %}
 
+<details class="filterbox" open><summary>Filter</summary>
 <form class="filters" method="get" action="/jobs">
   <input name="q" value="{{ params.q }}" placeholder="Titel, Firma, Ort …">
   <label>Fit ≥ <input type="number" name="min_fit" value="{{ params.min_fit }}" min="0" max="100" step="5" class="num"></label>
@@ -46,7 +47,13 @@
   </select>
   <button>Filtern</button>
 </form>
+</details>
 
+
+<nav class="quick" aria-label="Schnellfilter">
+  <a href="/jobs?{{ qs(neu=0, page=1) }}" class="{{ 'on' if not params.neu }}">Alle offenen</a>
+  <a href="/jobs?{{ qs(neu=1, page=1, status='aktiv') }}" class="{{ 'on' if params.neu }}">Neu{% if new_count %} <b>{{ new_count }}</b>{% endif %}</a>
+</nav>
 
 {% if items %}<div class="joblist">
 {% for uj, others in items %}
@@ -58,7 +65,7 @@
       <span>{{ 'KI-Fit' if uj.ai_fit is not none else 'Fit %' }}</span>
     </div>
     <div class="jmain">
-      <a class="jtitle" href="/jobs/{{ uj.id }}">{{ j.title or '(ohne Titel)' }}</a>
+      <a class="jtitle" href="/jobs/{{ uj.id }}">{% if uj.status == 'neu' and uj.first_seen >= new_since %}<span class="newbadge">Neu</span> {% endif %}{{ j.title or '(ohne Titel)' }}</a>
       <div class="jmeta">
         <b>{{ j.company }}</b><span>{{ j.location_text }}</span>
         {% if uj.distance_km is not none %}<span class="km {{ 'far' if uj.distance_km > cfg.max_radius_km else '' }}">{{ uj.distance_km|round|int }} km entfernt</span>{% endif %}
@@ -76,7 +83,7 @@
     </div>
     <div class="jside">
       <div class="prio" title="Priorität = Fit, gewichtet nach Entfernung">Priorität <b>{{ uj.priority|round|int }}</b></div>
-      <select class="status" onchange="setStatus({{ uj.id }}, this.value)">
+      <select class="status" aria-label="Status" onchange="setStatus({{ uj.id }}, this.value, this)">
         {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if uj.status==s }}>{{ s|capitalize }}</option>{% endfor %}
       </select>
       <div class="links">

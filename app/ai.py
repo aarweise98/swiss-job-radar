@@ -111,10 +111,15 @@ def _truncate(text: str, n: int) -> str:
     return text if len(text) <= n else text[:n] + "\n[…gekürzt]"
 
 
-def _profile_block(cv_text: str, linkedin_text: str, cfg: dict) -> str:
+def _profile_block(cv_text: str, linkedin_text: str, cfg: dict, docs: str = "") -> str:
     parts = [f"<lebenslauf>\n{_truncate(cv_text, 14000)}\n</lebenslauf>"]
     if linkedin_text.strip():
         parts.append(f"<linkedin_profil>\n{_truncate(linkedin_text, 8000)}\n</linkedin_profil>")
+    if docs.strip():
+        parts.append("<zeugnisse_zertifikate_diplome>\n" + _truncate(docs, 12000) +
+                     "\n(Arbeitszeugnisse sind unabhängige Belege für Leistung und Verantwortung. In Schweizer und "
+                     "deutschen Zeugnissen sind Formulierungen codiert: \"stets zu unserer vollsten Zufriedenheit\" "
+                     "ist sehr gut, \"zu unserer Zufriedenheit\" nur genügend.)\n</zeugnisse_zertifikate_diplome>")
     if (cfg.get("profile_notes") or "").strip():
         parts.append(f"<zusatzinfos_der_person>\n{cfg['profile_notes']}\n</zusatzinfos_der_person>")
     extra = [x for x in cfg.get("extra_skills", []) if x.strip()]
@@ -149,9 +154,9 @@ EVAL_SYSTEM = (
 )
 
 
-def evaluate(cfg: dict, api_key: str, job, cv_text: str, linkedin_text: str) -> dict:
+def evaluate(cfg: dict, api_key: str, job, cv_text: str, linkedin_text: str, docs: str = "") -> dict:
     langs = ", ".join(cfg.get("languages", ["de", "en"]))
-    prompt = f"""{_profile_block(cv_text, linkedin_text, cfg)}
+    prompt = f"""{_profile_block(cv_text, linkedin_text, cfg, docs)}
 
 {_job_block(job)}
 
@@ -247,12 +252,12 @@ ASSESS_SYSTEM = (
 
 
 def assess_profile(cfg: dict, api_key: str, cv_text: str, linkedin_text: str,
-                   areas: list[tuple[str, list[str]]], market: dict) -> dict:
+                   areas: list[tuple[str, list[str]]], market: dict, docs: str = "") -> dict:
     """Rate the profile per competence area on a calibrated 0–10 scale, next to what the target postings need."""
     area_lines = "\n".join(f"- {name}: {', '.join(skills)}" for name, skills in areas)
     titles = "\n".join(f"- {t}" for t in market.get("titles", [])[:30])
     asked = ", ".join(f"{s} ({p} %)" for s, p in market.get("skills", [])[:25])
-    prompt = f"""{_profile_block(cv_text, linkedin_text, cfg)}
+    prompt = f"""{_profile_block(cv_text, linkedin_text, cfg, docs)}
 
 Heute ist der {date.today():%d.%m.%Y}.
 
@@ -277,7 +282,7 @@ Regeln:
 - Ermittle zuerst die Berufsjahre. Ein duales Studium mit Praxisphasen beim Arbeitgeber zählt voll als Berufserfahrung.
   Ein reines Vollzeitstudium zählt nicht, Praktika und Werkstudentenjobs höchstens halb.
 - Werte über 6 setzen in der Regel mehr als 6 Berufsjahre im jeweiligen Thema voraus, Werte über 8 zusätzlich klare Belege für Verantwortung oder Führung.
-- Nur was der Lebenslauf konkret belegt, zählt. Schlagworte, Jobtitel und Selbstbeschreibungen ohne Beleg zählen wenig, Zertifikate allein höchstens 3.
+- Nur was der Lebenslauf, die Zeugnisse oder Zertifikate konkret belegen, zählt. Schlagworte, Jobtitel und Selbstbeschreibungen ohne Beleg zählen wenig, Zertifikate allein höchstens 3.
 - "required" ist das Niveau, das die typischen Zielstellen oben in diesem Bereich erwarten (nicht das Maximum einzelner Ausreisser).
 - Ein realistisches Profil hat klare Schwerpunkte und deutliche Schwächen. Gib halbe Punkte nur, wenn nötig.
 - Behaupte Unstimmigkeiten im Lebenslauf (Lücken, Überschneidungen, unplausible Daten) nur, wenn du sie an konkreten

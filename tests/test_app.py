@@ -149,9 +149,17 @@ def test_flow(client, monkeypatch):
     r = client.get("/karte?status=alle&max_km=0")
     assert r.status_code == 200 and ("jobmap" in r.text or "Wohnort" in r.text)
 
+    # references / certificates are stored and reach the AI
+    zeugnis = ("Arbeitszeugnis ELCA Informatik AG. Herr Weise leitete den Stream stets zu unserer vollsten Zufriedenheit "
+               "und führte ein Team von vier Personen. Wir bedauern seinen Weggang sehr.").encode()
+    r = client.post("/profile/upload", headers=H, data={"kind": "zeugnis", "label": "Zeugnis ELCA"},
+                    files={"file": ("zeugnis.txt", zeugnis)})
+    assert "Arbeitszeugnis" in r.text and "Zeugnis ELCA" in r.text
+    assert "Neu" in client.get("/jobs").text and client.get("/jobs?neu=1").status_code == 200
+
     # profile assessment (AI mocked) → radar on the profile page
     def fake_assess(cfg, key, system, prompt, max_tokens=2000, model=None, effort=None):
-        assert "Skala 0–10" in prompt and "<zielstellen>" in prompt
+        assert "Skala 0–10" in prompt and "<zielstellen>" in prompt and "vollsten Zufriedenheit" in prompt
         return ('{"years_experience": 5, "seniority": "Mid-Level bis Senior", "summary": "Solide.", '
                 '"areas": [{"name": "BI & Reporting", "level": 6, "required": 6, "evidence": "Power BI", "to_improve": "x"},'
                 '{"name": "Führung & Stakeholder", "level": 4, "required": 7, "evidence": "wenig Führung", "to_improve": "y"}],'

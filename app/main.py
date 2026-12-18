@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import ai, config, radar, security
-from .crawler import TASKS, ai_evaluate_one, dedupe_key, share_ai, cleanup_stale_tasks, home_coords, scheduled_check, score_user_job, user_profile
+from .crawler import TASKS, ai_evaluate_one, dedupe_key, share_ai, supporting_docs, cleanup_stale_tasks, home_coords, scheduled_check, score_user_job, user_profile
 from .db import DEFAULT_SETTINGS, Document, Job, TaskRun, User, UserJob, get_db, init_db, utcnow
 from .geo import geocode
 from .scoring import profile_skills
@@ -30,6 +30,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("jobradar")
 BASE_DIR = Path(__file__).parent
 STATUSES = ["neu", "interessant", "beworben", "interview", "angebot", "abgesagt", "ausgeblendet"]
+DOC_KINDS = {"cv": "Lebenslauf", "linkedin": "LinkedIn", "zeugnis": "Arbeitszeugnis", "zertifikat": "Zertifikat",
+             "diplom": "Diplom"}
 APPLIED = ["beworben", "interview", "angebot"]
 SOURCE_RANK = {"workday": 0, "jobsch": 1, "arbeitsagentur": 2, "adzuna": 3, "linkedin": 4, "manuell": 0}
 
@@ -69,7 +71,7 @@ def _asset_version() -> str:
 
 
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
-templates.env.globals.update(app_name=config.APP_NAME, source_labels=SOURCE_LABELS, statuses=STATUSES,
+templates.env.globals.update(app_name=config.APP_NAME, source_labels=SOURCE_LABELS, statuses=STATUSES, doc_kinds=DOC_KINDS,
                              asset_v=_asset_version())
 
 
@@ -231,8 +233,11 @@ def register(request: Request, email: str = Form(...), password: str = Form(...)
 
 # ----------------------------------------------------------------- jobs ---
 
+NEW_DAYS = 7
+
+
 def _filtered_items(db, user: User, q: str = "", min_fit: int = 0, max_km: int | None = None,
-                    status: str = "aktiv", source: str = "", sort: str = "priority", lang: str = "ok"):
+                    status: str = "aktiv", source: str = "", sort: str = "priority", lang: str = "ok", neu: int = 0):
     """The job list exactly as the user sees it: filtered, deduplicated, sorted. → (items, max_km)"""
     cfg = user.cfg()
     if max_km is None:
@@ -246,6 +251,9 @@ def _filtered_items(db, user: User, q: str = "", min_fit: int = 0, max_km: int |
         stmt = stmt.where(UserJob.status == status)
     if source:
         stmt = stmt.where(Job.source == source)
+    if neu:          # found in the last days and not looked at yet
+        from datetime import timedelta
+        stmt = stmt.where(UserJob.status == "neu", UserJob.first_seen >= utcnow() - timedelta(days=NEW_DAYS))
     if lang == "ok":
         stmt = stmt.where(UserJob.language_ok.is_(True))
     if min_fit:
@@ -288,9 +296,13 @@ def _filtered_items(db, user: User, q: str = "", min_fit: int = 0, max_km: int |
 @app.get("/jobs", response_class=HTMLResponse)
 def jobs_page(request: Request, user: User = Depends(current_user), db=Depends(get_db),
               q: str = "", min_fit: int = 0, max_km: int | None = None, status: str = "aktiv",
-              source: str = "", sort: str = "priority", lang: str = "ok", page: int = 1):
+              source: str = "", sort: str = "priority", lang: str = "ok", page: int = 1, neu: int = 0):
+    from datetime import timedelta
     cfg = user.cfg()
-    items, max_km = _filtered_items(db, user, q, min_fit, max_km, status, source, sort, lang)
+    items, max_km = _filtered_items(db, user, q, min_fit, max_km, status, source, sort, lang, neu)
+    new_items, _ = (items, max_km) if neu else _filtered_items(db, user, q, min_fit, max_km, status, source, sort, lang, 1)
+    new_count = len(new_items)
+    new_since = utcnow() - timedelta(days=3)
     ai_open = sum(1 for rep, others in items if rep.ai_fit is None and all(o.ai_fit is None for o in others))
     per_page = 50
     total = len(items)
@@ -308,10 +320,10 @@ def jobs_page(request: Request, user: User = Depends(current_user), db=Depends(g
     has_cv = db.scalar(select(Document.id).where(Document.user_id == user.id, Document.kind == "cv")) is not None
     last = db.scalar(select(TaskRun).where(TaskRun.user_id == user.id).order_by(TaskRun.id.desc()).limit(1))
     params = {"q": q, "min_fit": min_fit, "max_km": max_km, "status": status, "source": source,
-              "sort": sort, "lang": lang}
+              "sort": sort, "lang": lang, "neu": neu}
     return render(request, "jobs.html", user, items=items, total=total, page=page, pages=pages,
                   params=params, qs=lambda **kw: urlencode({**params, **kw}), has_cv=has_cv,
-                  has_key=bool(user.ai_key_enc), last_task=last, cfg=cfg, ai_open=ai_open, pay=pay)
+                  has_key=bool(user.ai_key_enc), last_task=last, cfg=cfg, ai_open=ai_open, pay=pay, new_count=new_count, new_since=new_since)
 
 
 @app.get("/karte", response_class=HTMLResponse)
@@ -506,13 +518,13 @@ def crawl_start(user: User = Depends(current_user)):
 @app.post("/ai-batch")
 def ai_batch_start(n: int = Form(10), q: str = Form(""), min_fit: str = Form("0"), max_km: str = Form(""),
                    status: str = Form("aktiv"), source: str = Form(""), sort: str = Form("priority"),
-                   lang: str = Form("ok"), user: User = Depends(current_user), db=Depends(get_db)):
+                   lang: str = Form("ok"), neu: str = Form("0"), user: User = Depends(current_user), db=Depends(get_db)):
     """Rate the first n not-yet-rated jobs of the list as currently filtered and sorted."""
     if not user.ai_key_enc:
         return JSONResponse({"error": "Kein API-Key hinterlegt."}, status_code=400)
     km = int(max_km) if max_km.strip().isdigit() else None
     mf = int(min_fit) if min_fit.strip().isdigit() else 0
-    items, _ = _filtered_items(db, user, q, mf, km, status, source, sort, lang)
+    items, _ = _filtered_items(db, user, q, mf, km, status, source, sort, lang, 1 if neu == "1" else 0)
     n = max(1, min(50, n))
     ids = [rep.id for rep, others in items
            if rep.ai_fit is None and all(o.ai_fit is None for o in others)][:n]
@@ -544,9 +556,10 @@ def profile_page(request: Request, user: User = Depends(current_user), db=Depend
     market = skillmap.analyse(db, user.id, prof) if cv.strip() else None
     assess = cfg.get("skill_assessment")
     spider = skillmap.render_svg(assess["areas"]) if assess and assess.get("areas") else None
-    stale = bool(assess) and assess.get("cv_hash") != _cv_hash(cv, li, cfg)
+    spider_m = skillmap.render_svg(assess["areas"], compact=True) if spider else None
+    stale = bool(assess) and assess.get("cv_hash") != _cv_hash(cv, li + supporting_docs(db, user), cfg)
     return render(request, "profile.html", user, docs=docs, cfg=cfg, skills=sorted(prof), market=market,
-                  assess=assess, spider=spider, stale=stale, has_key=bool(user.ai_key_enc), has_cv=bool(cv.strip()))
+                  assess=assess, spider=spider, spider_m=spider_m, stale=stale, has_key=bool(user.ai_key_enc), has_cv=bool(cv.strip()))
 
 
 def _cv_hash(cv: str, li: str, cfg: dict) -> str:
@@ -570,11 +583,12 @@ def profile_assessment(user: User = Depends(current_user), db=Depends(get_db)):
     if not market.get("titles"):
         market["titles"] = cfg.get("target_roles", [])
     try:
-        res = ai.assess_profile(cfg, security.decrypt(user.ai_key_enc), cv, li, skillmap.AREAS, market)
+        res = ai.assess_profile(cfg, security.decrypt(user.ai_key_enc), cv, li, skillmap.AREAS, market,
+                                docs=supporting_docs(db, user))
     except ai.AIError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     res["at"] = utcnow().isoformat(timespec="seconds")
-    res["cv_hash"] = _cv_hash(cv, li, cfg)
+    res["cv_hash"] = _cv_hash(cv, li + supporting_docs(db, user), cfg)
     res["market_n"] = market.get("n", 0)
     s = dict(user.settings or {})
     s["skill_assessment"] = res
@@ -596,9 +610,9 @@ async def profile_upload(request: Request, kind: str = Form("cv"), label: str = 
     except Exception as e:  # noqa: BLE001
         flash(request, f"Konnte die Datei nicht lesen: {e}", "error")
         return RedirectResponse("/profile", status_code=303)
-    if len(text) < 100:
+    if len(text) < 100 and kind in ("cv", "linkedin"):
         flash(request, "Aus der Datei liess sich kaum Text lesen (eingescannt?). Bitte den Text unten manuell prüfen.", "error")
-    kind = "linkedin" if kind == "linkedin" else "cv"
+    kind = kind if kind in DOC_KINDS else "cv"
     udir = config.UPLOAD_DIR / str(user.id)
     udir.mkdir(parents=True, exist_ok=True)
     path = udir / f"{uuid.uuid4().hex}{Path(fname).suffix.lower()}"
@@ -610,7 +624,13 @@ async def profile_upload(request: Request, kind: str = Form("cv"), label: str = 
                     path=str(path), text=text, is_active=True))
     db.commit()
     TASKS.start(user.id, "rescore")
-    flash(request, "Hochgeladen. Bestehende Stellen werden im Hintergrund neu bewertet.")
+    if kind in ("cv", "linkedin"):
+        flash(request, "Hochgeladen. Bestehende Stellen werden im Hintergrund neu bewertet.")
+    elif len(text) < 100:
+        flash(request, "Gespeichert. Die Datei enthält kaum lesbaren Text (eingescannt?), die KI kann sie deshalb nicht auswerten. "
+                       "Du kannst den Inhalt unter „Text“ selbst eintragen.")
+    else:
+        flash(request, "Gespeichert. Die KI berücksichtigt das Dokument bei Bewertungen und bei der Einordnung deines Profils.")
     return RedirectResponse("/profile", status_code=303)
 
 

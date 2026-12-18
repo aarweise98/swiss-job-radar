@@ -2,6 +2,7 @@
 {% block title %}Karte – {{ app_name }}{% endblock %}
 {% block content %}
 <div class="pagehead"><h1>Karte <span class="muted">({{ total }})</span></h1></div>
+<details class="filterbox" open><summary>Filter</summary>
 <form class="filters" method="get" action="/karte">
   <input name="q" value="{{ params.q }}" placeholder="Titel, Firma, Ort …">
   <label>Fit ≥ <input type="number" name="min_fit" value="{{ params.min_fit }}" min="0" max="100" step="5" class="num"></label>
@@ -13,6 +14,7 @@
   </select>
   <button>Filtern</button>
 </form>
+</details>
 {% if jmap %}
 <div class="mapview">
   <figure class="mapfig">

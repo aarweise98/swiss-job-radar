@@ -9,14 +9,18 @@
       <div class="row2">
         <label>Art<select name="kind">
           <option value="cv">Lebenslauf (CV)</option>
-          <option value="linkedin">LinkedIn-Profil (PDF-Export)</option></select></label>
+          <option value="linkedin">LinkedIn-Profil (PDF-Export)</option>
+          <option value="zeugnis">Arbeitszeugnis</option>
+          <option value="zertifikat">Zertifikat</option>
+          <option value="diplom">Diplom oder Abschlusszeugnis</option></select></label>
         <label>Bezeichnung (optional)<input name="label" placeholder="z. B. CV Englisch PMO"></label>
       </div>
       <label>Datei (PDF, DOCX oder TXT)<input type="file" name="file" accept=".pdf,.docx,.txt,.md" required></label>
       <button class="primary">Hochladen</button>
     </form>
     <p class="muted small">LinkedIn-PDF: auf deinem LinkedIn-Profil „Mehr“ → „Als PDF speichern“ und hier hochladen.
-      Der Lebenslauf, der zuletzt hochgeladen oder aktiviert wurde, ist der aktive CV für Bewertung und Anschreiben.</p>
+      Der Lebenslauf, der zuletzt hochgeladen oder aktiviert wurde, ist der aktive CV für Bewertung und Anschreiben.
+      Aktive Zeugnisse, Zertifikate und Diplome liest die KI als Belege mit, bei Stellenbewertungen und bei der Einordnung deines Profils.</p>
 
     <table class="docs">
       <thead><tr><th>Dokument</th><th>Art</th><th>Datum</th><th>Aktiv</th><th></th></tr></thead>
@@ -24,12 +28,12 @@
       {% for d in docs %}
         <tr>
           <td><a href="/profile/doc/{{ d.id }}/download">{{ d.label }}</a><br><span class="muted small">{{ d.text|length }} Zeichen Text</span></td>
-          <td>{{ 'CV' if d.kind=='cv' else 'LinkedIn' }}</td>
+          <td>{{ doc_kinds.get(d.kind, d.kind) }}</td>
           <td>{{ d.uploaded_at|date }}</td>
           <td>{{ '✓' if d.is_active else '' }}</td>
           <td class="nowrap">
             <form method="post" action="/profile/doc/{{ d.id }}/activate" class="inline">
-              <button class="link small">{{ 'aktivieren' if not d.is_active else ('deaktivieren' if d.kind=='linkedin' else '') }}</button></form>
+              <button class="link small">{{ 'aktivieren' if not d.is_active else ('' if d.kind=='cv' else 'deaktivieren') }}</button></form>
             <button class="link small" onclick="document.getElementById('doc{{ d.id }}').showModal()">Text</button>
             <form method="post" action="/profile/doc/{{ d.id }}/delete" class="inline" onsubmit="return confirm('Dokument löschen?')">
               <button class="link small bad">löschen</button></form>
@@ -89,7 +93,8 @@
     {% if stale %}<p class="flash info small">Dein Lebenslauf oder deine Zusatzangaben haben sich seit der letzten Einordnung geändert.</p>{% endif %}
     <div class="assess-grid">
       <figure class="scope-figure">
-        {{ spider|safe }}
+        <div class="spider-wide">{{ spider|safe }}</div>
+        <div class="spider-compact">{{ spider_m|safe }}</div>
         <figcaption class="scope-legend">
           <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#1a9e78" stroke-width="2.6"/><circle cx="13" cy="5" r="4" fill="#1a9e78"/></svg>Dein Niveau</span>
           <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#d9701f" stroke-width="2" stroke-dasharray="5 4"/><circle cx="13" cy="5" r="3.2" fill="#fff" stroke="#d9701f" stroke-width="2"/></svg>Erwartung deiner Zielstellen</span>

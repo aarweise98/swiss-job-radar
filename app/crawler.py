@@ -37,6 +37,24 @@ def user_profile(db, user: User) -> tuple[str, str]:
     return cv, li
 
 
+def supporting_docs(db, user: User, limit: int = 12000) -> str:
+    """Active references, certificates and diplomas as one text block for the AI."""
+    names = {"zeugnis": "Arbeitszeugnis", "zertifikat": "Zertifikat", "diplom": "Diplom"}
+    docs = db.scalars(select(Document).where(Document.user_id == user.id, Document.is_active.is_(True),
+                                             Document.kind.in_(list(names)))).all()
+    parts, used = [], 0
+    for d in docs:
+        t = (d.text or "").strip()
+        if len(t) < 40:
+            continue
+        chunk = f"[{names[d.kind]}: {d.label}]\n{t[:4000]}"
+        if used + len(chunk) > limit:
+            break
+        parts.append(chunk)
+        used += len(chunk)
+    return "\n\n".join(parts)
+
+
 def home_coords(user: User) -> tuple[float, float] | None:
     cfg = user.cfg()
     if cfg.get("home_lat") is not None and cfg.get("home_lon") is not None:
@@ -249,7 +267,7 @@ def ai_evaluate_one(db, user: User, uj: UserJob) -> dict:
     cv, li = user_profile(db, user)
     if not cv.strip():
         raise ai.AIError("Bitte zuerst einen Lebenslauf hochladen.")
-    res = ai.evaluate(cfg, key, uj.job, cv, li)
+    res = ai.evaluate(cfg, key, uj.job, cv, li, docs=supporting_docs(db, user))
     uj.ai_result = res
     uj.ai_fit = res.get("fit")
     uj.priority = priority(uj.fit, uj.ai_fit, uj.distance_km, cfg)

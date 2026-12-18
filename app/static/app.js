@@ -55,9 +55,15 @@ async function startAiBatch(n) {
 }
 
 // ---- jobs ----
-async function setStatus(id, status) {
+async function setStatus(id, status, el) {
   const j = await post(`/jobs/${id}/status`, { status });
-  if (j.error) alert(j.error);
+  if (j.error) { alert(j.error); return; }
+  const card = el && el.closest("article.job");
+  if (card) {
+    card.querySelector(".newbadge")?.remove();
+    card.classList.add("saved");
+    setTimeout(() => card.classList.remove("saved"), 1200);
+  }
 }
 
 async function saveNotes(id) {
@@ -201,7 +207,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const fixed = [...map.querySelectorAll(".fix")];
   const apply = () => {
     map.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.w}`);
-    const k = vb.w / 1000;
+    const k = vb.w / 1000 * Math.min(1.7, Math.max(1, 720 / (map.clientWidth || 720)));
     fixed.forEach(g => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) scale(${k})`));
     map.classList.toggle("zoomed", vb.w < 550);
   };
@@ -244,5 +250,13 @@ document.addEventListener("DOMContentLoaded", () => {
     if (b.dataset.zoom === "in") zoomAt(0.6); else if (b.dataset.zoom === "out") zoomAt(1 / 0.6);
     else { vb = { x: -500, y: -500, w: 1000 }; apply(); }
   }));
+  window.addEventListener("resize", apply);
+  apply();
   pick("0");
+});
+
+// collapse the filter box on phones
+document.addEventListener("DOMContentLoaded", () => {
+  if (window.matchMedia("(max-width: 760px)").matches)
+    document.querySelectorAll("details.filterbox").forEach(d => { d.open = false; });
 });

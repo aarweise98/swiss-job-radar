@@ -13,7 +13,10 @@
 <header class="top">
   <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="#163a54"/><circle cx="16" cy="16" r="9" fill="none" stroke="#8fe3c0" stroke-width="2"/><circle cx="16" cy="16" r="3" fill="#8fe3c0"/></svg>{{ app_name }}</a>
   {% if user %}
-  <nav>
+  <button class="burger" type="button" aria-label="Menü" aria-expanded="false" aria-controls="mainnav"
+          onclick="const t=this.closest('.top'); const o=t.classList.toggle('open'); this.setAttribute('aria-expanded', o)">
+    <span></span><span></span><span></span></button>
+  <nav id="mainnav">
     <a href="/jobs" class="{{ 'on' if request.url.path.startswith('/jobs') }}">Stellen</a>
     <a href="/karte" class="{{ 'on' if request.url.path.startswith('/karte') }}">Karte</a>
     <a href="/overview" class="{{ 'on' if request.url.path.startswith('/overview') }}">Übersicht</a>

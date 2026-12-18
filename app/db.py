@@ -147,6 +147,7 @@ class UserJob(Base):
     ai_result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="neu")
     status_history: Mapped[list] = mapped_column(JSON, default=list)
+    cv_tailored: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
     letter_text: Mapped[str] = mapped_column(Text, default="")
     letter_lang: Mapped[str] = mapped_column(String(5), default="")
@@ -205,6 +206,8 @@ def init_db() -> None:
         cols = {r[1] for r in con.exec_driver_sql("PRAGMA table_info(user_jobs)")}
         if "status_history" not in cols:
             con.exec_driver_sql("ALTER TABLE user_jobs ADD COLUMN status_history JSON DEFAULT '[]'")
+        if "cv_tailored" not in cols:
+            con.exec_driver_sql("ALTER TABLE user_jobs ADD COLUMN cv_tailored JSON")
 
 
 def get_db():

@@ -356,9 +356,46 @@ def job_detail(request: Request, uj_id: int, isco: str = "", user: User = Depend
     lang_default = uj.letter_lang or ("de" if job.language == "de" else "en")
     cfg = user.cfg()
     band = salary.band(job, cfg.get("salary_age", "-1"), isco or None)
+    from . import cvopt
+    cv, _li = user_profile(db, user)
+    ats = cvopt.ats_check(cv, job, cfg.get("extra_skills", [])) if cv.strip() else None
     return render(request, "job.html", user, uj=uj, job=job, has_key=bool(user.ai_key_enc),
                   swiss_default=swiss_default, lang_default=lang_default, band=band,
-                  posted_pay=salary.posted(job.description or ""), isco_groups=salary.GROUPS, chf=salary.chf)
+                  posted_pay=salary.posted(job.description or ""), isco_groups=salary.GROUPS, chf=salary.chf, ats=ats)
+
+
+@app.post("/jobs/{uj_id}/cv")
+def job_cv(uj_id: int, lang: str = Form("en"), swiss: str = Form("1"),
+           user: User = Depends(current_user), db=Depends(get_db)):
+    uj = _own_uj(db, user, uj_id)
+    if not user.ai_key_enc:
+        return JSONResponse({"error": "Kein API-Key hinterlegt."}, status_code=400)
+    cv, li = user_profile(db, user)
+    if not cv.strip():
+        return JSONResponse({"error": "Bitte zuerst einen Lebenslauf hochladen."}, status_code=400)
+    try:
+        res = ai.tailor_cv(user.cfg(), security.decrypt(user.ai_key_enc), uj.job, cv, li,
+                           docs=supporting_docs(db, user), lang="de" if lang == "de" else "en", swiss=swiss == "1")
+    except ai.AIError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    res["at"] = utcnow().isoformat(timespec="seconds")
+    uj.cv_tailored = res
+    db.commit()
+    return {"ok": True}
+
+
+@app.get("/jobs/{uj_id}/cv.{ext}")
+def job_cv_file(uj_id: int, ext: str, user: User = Depends(current_user), db=Depends(get_db)):
+    from . import cvopt
+    uj = _own_uj(db, user, uj_id)
+    if not uj.cv_tailored or ext not in ("docx", "pdf"):
+        raise HTTPException(404, "Noch kein zugeschnittener Lebenslauf.")
+    cfg = user.cfg()
+    data = cvopt.build_docx(uj.cv_tailored, cfg) if ext == "docx" else cvopt.build_pdf(uj.cv_tailored, cfg)
+    media = ("application/vnd.openxmlformats-officedocument.wordprocessingml.document" if ext == "docx"
+             else "application/pdf")
+    return StreamingResponse(io.BytesIO(data), media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="{cvopt.filename(cfg, uj.job.company, ext)}"'})
 
 
 @app.post("/jobs/{uj_id}/status")

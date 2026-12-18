@@ -381,3 +381,20 @@ article.job.saved { box-shadow: inset 4px 0 0 #22b88d; transition: box-shadow .2
 @media (prefers-reduced-motion: reduce) { .burger span { transition: none; } }
 .top .burger, .top .burger:hover, .top .burger:focus, .top .burger:active { background: transparent; border: 0; box-shadow: none; }
 .top .burger:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; border-radius: 8px; }
+
+/* ---- CV / ATS ---- */
+.ats-head { display: flex; gap: 1rem; align-items: center; margin-bottom: .6rem; }
+.ats-head p { margin: 0; }
+.atslist { list-style: none; margin: 0 0 .6rem; padding: 0; display: grid; gap: .25rem; font-size: .9rem; }
+.atslist li { display: grid; grid-template-columns: 1.3rem 1fr auto; gap: .4rem; align-items: baseline; }
+.atslist em { font-style: normal; color: var(--muted); font-size: .8rem; text-align: right; }
+.atslist .mark { font-weight: 700; text-align: center; }
+.atslist .exact .mark { color: #1a9e78; }
+.atslist .other .mark { color: #b07d12; }
+.atslist .declared .mark { color: #257de0; }
+.atslist .missing .mark { color: #c4392b; }
+.checks { list-style: none; padding: 0; margin: .4rem 0 0; font-size: .88rem; display: grid; gap: .2rem; }
+.checks .no { color: #a12a1d; }
+.cv-result { border-top: 1px solid var(--line); margin-top: .8rem; padding-top: .8rem; }
+.cv-head { font-weight: 650; margin: .2rem 0; }
+.cv-actions select { width: auto; }

@@ -47,3 +47,16 @@ def test_groups_and_posted():
     assert salary.posted("CHF 110k-130k") == "CHF 110'000 bis 130'000 pro Jahr"
     assert salary.posted("Spesen CHF 50.- bis 100.-") is None
     assert salary.region_for(47.38, 8.54) == "4" and salary.region_for(46.0, 8.95) == "7"
+
+
+def test_ats_check():
+    from app import cvopt
+    job = SimpleNamespace(title="PMO Lead", description="We need stakeholder management, Power BI and SAP experience. "
+                                                       "Steering committees and risk management.")
+    cv = ("Aaron Weise aaron@example.ch +41 79 000 00 00\nBerufserfahrung\n01/2026 – 07/2026 PMO\n"
+          "Power BI dashboards, Lenkungsausschuss geleitet, risk register.\nAusbildung\nKompetenzen\n") * 3
+    res = cvopt.ats_check(cv, job, ["SAP"])
+    states = {r["skill"]: r["state"] for r in res["rows"]}
+    assert states["Power BI"] == "exact" and states["Steering Committees"] == "other"
+    assert states["ERP/CRM"] == "declared" and states["Stakeholder-Management"] == "missing"
+    assert 0 < res["score"] < 100

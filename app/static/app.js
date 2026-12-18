@@ -260,3 +260,19 @@ document.addEventListener("DOMContentLoaded", () => {
   if (window.matchMedia("(max-width: 760px)").matches)
     document.querySelectorAll("details.filterbox").forEach(d => { d.open = false; });
 });
+
+async function tailorCv(id, btn) {
+  if (!btn.dataset.armed) {
+    btn.dataset.armed = "1"; btn.dataset.orig = btn.textContent;
+    btn.textContent = "Kostet eine KI-Anfrage. Nochmal klicken";
+    setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.orig; } }, 6000);
+    return;
+  }
+  delete btn.dataset.armed;
+  busy(btn, true, "Schneide zu … (1 bis 2 Minuten)");
+  const lang = document.getElementById("cvlang").value;
+  const j = await post(`/jobs/${id}/cv`, { lang, swiss: "1" });
+  busy(btn, false); btn.textContent = btn.dataset.orig;
+  if (j.error) { alert(j.error); return; }
+  location.reload();
+}

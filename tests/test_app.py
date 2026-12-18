@@ -172,6 +172,28 @@ def test_flow(client, monkeypatch):
     assert "wenig Führung" in r.text
     monkeypatch.setattr(ai, "complete", fake_complete)
 
+    # CV tailoring (AI mocked) → ATS card, Word and PDF export
+    def fake_cv(cfg, key, system, prompt, max_tokens=2000, model=None, effort=None):
+        assert "ATS" in system and "Lead PMO" in prompt
+        return ('{"lang": "en", "headline": "Senior Consultant PMO & Analytics", "summary": "PMO governance and Power BI.",'
+                '"experience": [{"title": "Senior Consultant", "company": "ELCA", "dates": "01/2026 – 07/2026",'
+                '"bullets": ["Led steering committees", "Built Power BI dashboards"]}],'
+                '"education": [{"degree": "B.Sc.", "school": "HsH", "dates": "2017 – 2021"}],'
+                '"certifications": ["DP-600"], "skills": [{"group": "Tools", "items": ["Power BI", "Fabric"]}],'
+                '"languages": ["German (native)"], "keywords_used": ["PMO"], "not_added": ["SAP"], "changes": ["x"]}')
+    monkeypatch.setattr(ai, "complete", fake_cv)
+    assert "Lebenslauf für diese Stelle" in client.get("/jobs/1").text
+    assert client.post("/jobs/1/cv", headers=H, data={"lang": "en"}).json()["ok"]
+    r = client.get("/jobs/1")
+    assert "Bewusst nicht aufgenommen" in r.text and "SAP" in r.text
+    r = client.get("/jobs/1/cv.docx")
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    import docx as _docx, io as _io
+    body = "\n".join(p.text for p in _docx.Document(_io.BytesIO(r.content)).paragraphs)
+    assert "Professional Experience" in body and "Led steering committees" in body
+    assert client.get("/jobs/1/cv.pdf").content[:4] == b"%PDF"
+    monkeypatch.setattr(ai, "complete", fake_complete)
+
     # manual add by text
     r = client.post("/jobs/add", headers=H, data={"title": "Head of PMO", "company": "Roche", "location": "Kaiseraugst",
                                                   "text": "Lead the PMO and portfolio governance. Power BI reporting. Pharma."})

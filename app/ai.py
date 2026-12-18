@@ -323,3 +323,71 @@ Gib genau dieses JSON zurück. Texte auf Deutsch, sprich die Person mit "du" an,
     for k in ("seniority", "seniority_note", "summary"):
         data[k] = str(data.get(k, "")).replace(" – ", ", ")
     return data
+
+
+CV_SYSTEM = (
+    "Du bist eine erfahrene Karriereberaterin und kennst Applicant-Tracking-Systeme (Workday, SuccessFactors, "
+    "Greenhouse, Lever) genau. Du schreibst Lebensläufe, die ATS sauber lesen und die Menschen überzeugen. "
+    "Du erfindest nichts: keine Zahlen, Projekte, Arbeitgeber, Titel, Daten oder Kompetenzen, die nicht belegt sind. "
+    "Antworte ausschliesslich mit gültigem JSON."
+)
+
+
+def tailor_cv(cfg: dict, api_key: str, job, cv_text: str, linkedin_text: str, docs: str = "",
+              lang: str = "en", swiss: bool = True) -> dict:
+    """The CV rewritten for one posting: same facts, the posting's wording, ATS-friendly structure."""
+    lang_rule = ("Schreibe auf Deutsch" + (", Schweizer Rechtschreibung ohne ß." if swiss else ".")) if lang == "de" \
+        else "Write in English (British spelling)."
+    prompt = f"""{_profile_block(cv_text, linkedin_text, cfg, docs)}
+
+{_job_block(job)}
+
+Schreibe den Lebenslauf für genau diese Stelle neu. {lang_rule}
+
+Regeln für ATS und Ehrlichkeit:
+- Übernimm Arbeitgeber, Titel, Daten (MM/JJJJ), Abschlüsse und Zertifikate exakt aus dem Profil. Keine neuen Fakten,
+  keine erfundenen Zahlen. Kennzahlen nur, wenn sie im Profil stehen.
+- Verwende für Kompetenzen, die die Person belegt hat, die Formulierung der Ausschreibung (z. B. "stakeholder management"
+  statt "Abstimmung mit Fachbereichen"), damit das ATS sie wörtlich findet. Ausgeschriebene Abkürzung beim ersten Mal,
+  z. B. "Project Management Office (PMO)".
+- Kompetenzen, die die Ausschreibung verlangt, die Person aber nicht belegt, nimmst du NICHT auf. Liste sie unter "not_added".
+- Die wichtigsten Anforderungen der Stelle gehören in das Profil oben und in die ersten Punkte der jüngsten Stationen.
+- 3 bis 6 Punkte pro Station, jüngere Stationen ausführlicher, ältere kürzer. Jeder Punkt beginnt mit einem Verb,
+  höchstens 30 Wörter, Ergebnis vor Tätigkeit, wo das Profil ein Ergebnis belegt.
+- Ein duales Studium mit Praxisphasen ist eine Station unter Berufserfahrung.
+- Keine Gedankenstriche, keine Tabellen, keine Symbole ausser Aufzählungen.
+- Höchstens zwei Seiten.
+
+Gib genau dieses JSON zurück:
+{{"lang": "{lang}",
+  "headline": "<Berufsbezeichnung nah am Stellentitel, aber wahr, z. B. Senior Consultant Data & Analytics>",
+  "summary": "<3 bis 4 Sätze Profil mit den wichtigsten Begriffen der Stelle>",
+  "experience": [{{"title": "...", "company": "...", "location": "<falls bekannt>", "dates": "MM/JJJJ – MM/JJJJ oder heute",
+                   "bullets": ["...", "..."]}}],
+  "education": [{{"degree": "...", "school": "...", "dates": "...", "details": "<optional, kurz>"}}],
+  "certifications": ["..."],
+  "skills": [{{"group": "<z. B. Methoden, Tools, Branchen>", "items": ["..."]}}],
+  "languages": ["Deutsch (Muttersprache)", "..."],
+  "keywords_used": ["<Begriffe der Ausschreibung, die jetzt wörtlich im CV stehen>"],
+  "not_added": ["<verlangte Begriffe, die das Profil nicht belegt>"],
+  "changes": ["<1 Satz je wichtiger Änderung gegenüber dem bisherigen CV>"]}}"""
+    model, effort = task_model(cfg, "letter")
+    raw = complete(cfg, api_key, CV_SYSTEM, prompt, max_tokens=24000, model=model, effort=effort)
+    m = re.search(r"\{.*\}", raw, re.S)
+    if not m:
+        raise AIError("Die KI-Antwort enthielt kein JSON.")
+    try:
+        data = json.loads(m.group(0))
+    except json.JSONDecodeError as e:
+        raise AIError(f"Die KI-Antwort war kein gültiges JSON: {e}") from e
+
+    def clean(v):
+        if isinstance(v, str):
+            v = v.replace(" – ", ", ") if not re.fullmatch(r"[\d/ –-]+(heute|today|present)?", v.strip(), re.I) else v
+            return v.replace("ß", "ss") if (lang == "de" and swiss) else v
+        if isinstance(v, list):
+            return [clean(x) for x in v]
+        if isinstance(v, dict):
+            return {k: (clean(x) if k != "dates" else x) for k, x in v.items()}
+        return v
+    return clean(data)

@@ -78,6 +78,49 @@
     </section>
 
 
+    <section class="card cvopt">
+      <h2>Lebenslauf für diese Stelle</h2>
+      {% if ats %}
+      {% set hits = ats.rows|selectattr('state','equalto','exact')|list|length %}
+      <div class="ats-head">
+        {% if ats.score is not none %}<div class="gauge big {{ 'hi' if ats.score >= 70 else 'mid' if ats.score >= 50 else 'lo' }}" style="--p: {{ ats.score }}"><b>{{ ats.score }}</b></div>{% endif %}
+        <p class="small">So findet ein ATS die Begriffe der Ausschreibung in deinem aktiven CV:
+          <b>{{ hits }}</b> von {{ ats.rows|length }} wörtlich.</p>
+      </div>
+      <ul class="atslist">
+        {% for r in ats.rows %}<li class="{{ r.state }}"><span class="mark">{{ {'exact':'✓','other':'≈','declared':'+','missing':'✗'}[r.state] }}</span>
+          <span title="In der Ausschreibung: {{ r.phrase }}">{{ r.skill }}</span>
+          <em>{{ {'exact':'steht so im CV','other':'anders formuliert','declared':'kannst du laut Einstellungen, fehlt im CV','missing':'nicht belegt'}[r.state] }}</em></li>{% endfor %}
+      </ul>
+      <details class="table-view"><summary>Format-Check</summary>
+        <ul class="checks">{% for c in ats.checks %}<li class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else '✗' }} {{ c.label }}</li>{% endfor %}</ul>
+      </details>
+      {% endif %}
+      {% if uj.cv_tailored %}
+      {% set t = uj.cv_tailored %}
+      <div class="cv-result">
+        <p class="small"><b>Zugeschnittener CV</b> vom {{ t.at|date }} ({{ 'Deutsch' if t.lang == 'de' else 'Englisch' }})</p>
+        {% if t.headline %}<p class="cv-head">{{ t.headline }}</p>{% endif %}
+        <p class="small">{{ t.summary }}</p>
+        {% if t.keywords_used %}<p class="small"><b>Jetzt wörtlich drin:</b> {{ t.keywords_used|join(', ') }}</p>{% endif %}
+        {% if t.not_added %}<p class="small"><b>Bewusst nicht aufgenommen</b> (im Profil nicht belegt): {{ t.not_added|join(', ') }}</p>{% endif %}
+        {% if t.changes %}<details class="table-view"><summary>Was geändert wurde</summary><ul class="small">{% for c in t.changes %}<li>{{ c }}</li>{% endfor %}</ul></details>{% endif %}
+        <div class="actions">
+          <a class="btn primary" href="/jobs/{{ uj.id }}/cv.docx">Als Word (für ATS)</a>
+          <a class="btn" href="/jobs/{{ uj.id }}/cv.pdf">Als PDF</a>
+        </div>
+      </div>
+      {% endif %}
+      {% if has_key %}
+      <div class="actions cv-actions">
+        <select id="cvlang" aria-label="Sprache"><option value="en" {{ 'selected' if job.language != 'de' }}>Englisch</option><option value="de" {{ 'selected' if job.language == 'de' }}>Deutsch</option></select>
+        <button onclick="tailorCv({{ uj.id }}, this)">{{ 'Neu zuschneiden' if uj.cv_tailored else 'CV zuschneiden (KI)' }}</button>
+      </div>
+      <p class="muted small">Gleiche Fakten wie dein CV, aber mit den Begriffen der Ausschreibung, Standard-Überschriften und einspaltig.
+        Was du nicht belegen kannst, kommt nicht hinein. Versteckte Keywords nutzen wir bewusst nicht, ATS und Recruiter erkennen sie.</p>
+      {% endif %}
+    </section>
+
     <section class="card pay">
       <h2>Gehalt</h2>
       {% if posted_pay %}<p><b>In der Ausschreibung:</b> {{ posted_pay }}</p>{% endif %}

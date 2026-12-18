@@ -141,16 +141,49 @@ function flashInline(msg) {
 }
 
 // ---- settings ----
+// ---- model pickers: common models per provider, plus "Andere…" for any name ----
+let loadedModels = [];
+function fillModelSelects() {
+  const data = JSON.parse(document.getElementById("modeldata")?.textContent || "{}");
+  const prov = document.getElementById("provider")?.value || "anthropic";
+  document.querySelectorAll("select.modelsel").forEach(sel => {
+    const custom = sel.parentElement.querySelector(".modelcustom");
+    const current = sel.dataset.current || "";
+    const known = [...(data[prov] || [])];
+    loadedModels.forEach(id => { if (!known.some(([k]) => k === id)) known.push([id, id]); });
+    sel.replaceChildren();
+    if (sel.dataset.allowEmpty) sel.append(new Option("wie Bewertungen", ""));
+    known.forEach(([id, label]) => sel.append(new Option(label === id ? id : `${label} (${id})`, id)));
+    sel.append(new Option("Andere…", "__other"));
+    const match = known.some(([k]) => k === current);
+    sel.value = match ? current : (current ? "__other" : (sel.dataset.allowEmpty ? "" : (known[0]?.[0] || "__other")));
+    custom.hidden = sel.value !== "__other";
+    sel.onchange = () => { custom.hidden = sel.value !== "__other"; if (!custom.hidden) custom.focus(); };
+  });
+}
+document.addEventListener("DOMContentLoaded", () => {
+  const prov = document.getElementById("provider");
+  if (!prov) return;
+  prov.addEventListener("change", () => {
+    loadedModels = [];
+    document.querySelectorAll("select.modelsel").forEach(s => s.dataset.current = "");
+    fillModelSelects();
+  });
+  fillModelSelects();
+});
+
 async function loadModels(btn) {
   busy(btn, true, "Lade …");
-  const j = await post("/settings/ai/models");
+  const f = document.getElementById("aiform");
+  const j = await post("/settings/ai/models", { ai_provider: f.ai_provider.value, base_url: f.base_url.value, api_key: f.api_key.value });
   busy(btn, false);
   const msg = document.getElementById("aimsg");
   if (j.error) { msg.textContent = j.error; msg.className = "small bad"; return; }
-  const dl = document.getElementById("modellist");
-  dl.replaceChildren();
-  j.models.forEach(m => { const o = document.createElement("option"); o.value = m; dl.appendChild(o); });
-  msg.textContent = j.models.length + " Modelle verfügbar – in ein Modell-Feld klicken zum Auswählen, dann speichern.";
+  document.querySelectorAll("select.modelsel").forEach(s => s.dataset.current = s.value === "__other"
+    ? s.parentElement.querySelector(".modelcustom").value : s.value);
+  loadedModels = j.models;
+  fillModelSelects();
+  msg.textContent = j.models.length + " Modelle vom Anbieter geladen und in die Auswahl übernommen. Danach speichern.";
   msg.className = "small ok";
 }
 

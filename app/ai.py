@@ -7,6 +7,19 @@ import httpx
 
 ANTHROPIC_URL = "https://api.anthropic.com/v1"
 OPENAI_URL = "https://api.openai.com/v1"
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai"   # Gemini's OpenAI-compatible endpoint
+
+PROVIDERS = {"anthropic": "Anthropic (Claude)", "openai": "OpenAI", "gemini": "Google Gemini",
+             "other": "Andere (OpenAI-kompatibel)"}
+# common models per provider, newest first; "Andere" in the form allows any other name or version
+MODELS = {
+    "anthropic": [("claude-sonnet-5-5", "Claude Sonnet 5.5"), ("claude-opus-5-5", "Claude Opus 5.5"),
+                  ("claude-fable-5-2", "Claude Fable 5.2"), ("claude-haiku-5-5", "Claude Haiku 5.5")],
+    "openai": [("gpt-6.2-astra", "GPT-6.2 Astra"), ("gpt-6.2-sol", "GPT-6.2 Sol")],
+    "gemini": [("gemini-4-argon", "Gemini 4 Argon"), ("gemini-3.8-flash", "Gemini 3.8 Flash"),
+               ("gemini-3.1-pro-preview", "Gemini 3.1 Pro (Preview)")],
+    "other": [],
+}
 
 
 class AIError(Exception):
@@ -18,7 +31,10 @@ def _base(cfg: dict) -> str:
     own = (cfg.get("base_url") or cfg.get("openai_base_url") or "").strip().rstrip("/")
     if own:
         return own
-    return ANTHROPIC_URL if cfg.get("ai_provider", "anthropic") == "anthropic" else OPENAI_URL
+    p = cfg.get("ai_provider", "anthropic")
+    if p == "other":
+        raise AIError("Für „Andere“ brauchst du eine Basis-URL (Einstellungen → KI).")
+    return {"anthropic": ANTHROPIC_URL, "gemini": GEMINI_URL}.get(p, OPENAI_URL)
 
 
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
@@ -31,7 +47,7 @@ def task_model(cfg: dict, task: str) -> tuple[str, str]:
     if task == "letter":
         lm = (cfg.get("letter_model") or "").strip()
         # a Claude model name makes no sense for OpenAI – fall back to the main model
-        if lm and not (cfg.get("ai_provider") == "openai" and lm.startswith("claude")):
+        if lm and not (cfg.get("ai_provider", "anthropic") != "anthropic" and lm.startswith("claude")):
             model = lm
         effort = (cfg.get("letter_effort") or "").strip()
     return model, effort if effort in EFFORTS else ""
@@ -87,9 +103,10 @@ def _err(r: httpx.Response) -> str:
 def list_models(cfg: dict, api_key: str) -> list[str]:
     if not api_key:
         raise AIError("Bitte zuerst einen API-Key speichern.")
+    base = _base(cfg)
     try:
         if cfg.get("ai_provider", "anthropic") == "anthropic":
-            r = httpx.get(f"{_base(cfg)}/models", params={"limit": 100}, timeout=30,
+            r = httpx.get(f"{base}/models", params={"limit": 100}, timeout=30,
                           headers={"x-api-key": api_key, "anthropic-version": "2023-06-01"})
         else:
             r = httpx.get(f"{_base(cfg)}/models", timeout=30,
@@ -100,7 +117,9 @@ def list_models(cfg: dict, api_key: str) -> list[str]:
         raise AIError("Dieser Anbieter bietet keine Modellliste an. Trag den Modell- bzw. Deployment-Namen direkt ein.")
     if r.status_code != 200:
         raise AIError(_err(r))
-    ids = [m.get("id") for m in r.json().get("data", []) if m.get("id")]
+    ids = [m.get("id").removeprefix("models/") for m in r.json().get("data", []) if m.get("id")]
+    if cfg.get("ai_provider") == "gemini":
+        ids = [i for i in ids if i.startswith("gemini") and not re.search(r"(tts|live|image|embedding|transcribe|audio)", i)]
     if cfg.get("ai_provider") == "openai" and _base(cfg) == OPENAI_URL:
         ids = [i for i in ids if re.match(r"(gpt|o\d|chatgpt)", i) and not re.search(
             r"(audio|realtime|tts|transcribe|image|embedding|search|instruct)", i)]

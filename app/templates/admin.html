@@ -1,26 +1,66 @@
 {% extends "base.html" %}
 {% block title %}Admin – {{ app_name }}{% endblock %}
 {% block content %}
-<h1>Admin</h1>
-<p class="muted">Registrierung: {{ 'offen' if allow_reg else 'geschlossen' }}{% if allow_reg and invite %} (mit Einladungscode){% endif %}.
-  Ändern über die Umgebungsvariablen <code>ALLOW_REGISTRATION</code> und <code>INVITE_CODE</code>.</p>
-<table class="docs">
-  <thead><tr><th>E-Mail</th><th>Seit</th><th>Letzte Suche</th><th>Stellen</th><th>KI-Key</th><th>Rolle</th><th></th></tr></thead>
-  <tbody>
-  {% for u in users %}
-  <tr>
-    <td>{{ u.email }}</td><td>{{ u.created_at|date }}</td><td>{{ u.last_crawl_at|date }}</td>
-    <td>{{ counts.get(u.id, 0) }}</td><td>{{ '✓' if u.ai_key_enc else '–' }}</td>
-    <td>{{ 'Admin' if u.is_admin else 'Nutzer' }}</td>
-    <td class="nowrap">{% if u.id != user.id %}
-      <form method="post" action="/admin/user/{{ u.id }}/toggle-admin" class="inline"><button class="link small">{{ 'Admin entziehen' if u.is_admin else 'zum Admin' }}</button></form>
-      <details class="inline"><summary class="link small">Passwort setzen</summary>
-        <form method="post" action="/admin/user/{{ u.id }}/reset-password" class="inline">
-          <input type="password" name="password" minlength="10" placeholder="neues Passwort" required><button class="small">Setzen</button></form></details>
-      <form method="post" action="/admin/user/{{ u.id }}/delete" class="inline" onsubmit="return confirm('Konto {{ u.email }} mit allen Daten löschen?')"><button class="link small bad">löschen</button></form>
-    {% endif %}</td>
-  </tr>
-  {% endfor %}
-  </tbody>
-</table>
+<div class="pagehead"><h1>Admin</h1></div>
+<nav class="quick" aria-label="Bereiche">
+  <a href="#nutzer">Nutzer</a><a href="#system">Systemeinstellungen</a><a href="/sources">Quellen testen</a>
+</nav>
+
+{% if new_pw %}
+<div class="flash info">Konto <b>{{ new_pw.email }}</b> angelegt. Passwort: <code class="pw">{{ new_pw.password }}</code>
+  Gib es sicher weiter (nicht per offener Gruppe). Es wird nur jetzt angezeigt. Die Person kann es unter Einstellungen → Konto ändern.</div>
+{% endif %}
+
+<section class="card" id="nutzer">
+  <h2>Nutzer</h2>
+  <table class="docs">
+    <thead><tr><th>E-Mail</th><th>Seit</th><th>Letzte Suche</th><th>Stellen</th><th>KI-Key</th><th>Rolle</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+    <tr>
+      <td>{{ u.email }}</td><td>{{ u.created_at|date }}</td><td>{{ u.last_crawl_at|date }}</td>
+      <td>{{ counts.get(u.id, 0) }}</td><td>{{ '✓' if u.ai_key_enc else '–' }}</td>
+      <td>{{ 'Admin' if u.is_admin else 'Nutzer' }}</td>
+      <td class="nowrap">{% if u.id != user.id %}
+        <form method="post" action="/admin/user/{{ u.id }}/toggle-admin" class="inline"><button class="link small">{{ 'Admin entziehen' if u.is_admin else 'zum Admin' }}</button></form>
+        <details class="inline"><summary class="link small">Passwort setzen</summary>
+          <form method="post" action="/admin/user/{{ u.id }}/reset-password" class="inline">
+            <input type="password" name="password" minlength="10" placeholder="neues Passwort" required><button class="small">Setzen</button></form></details>
+        <form method="post" action="/admin/user/{{ u.id }}/delete" class="inline" onsubmit="return confirm('Konto {{ u.email }} mit allen Daten löschen?')"><button class="link small bad">löschen</button></form>
+      {% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <h3>Nutzer anlegen</h3>
+  <form method="post" action="/admin/user/new" class="stack narrow">
+    <label>E-Mail<input type="email" name="email" required autocomplete="off"></label>
+    <label>Passwort <span class="muted small">(leer lassen = sicheres Passwort erzeugen und einmal anzeigen)</span>
+      <input type="password" name="password" minlength="10" autocomplete="new-password"></label>
+    <label class="check"><input type="checkbox" name="is_admin" value="1"> Admin-Rechte</label>
+    <button class="primary">Konto anlegen</button>
+  </form>
+</section>
+
+<section class="card" id="system">
+  <h2>Systemeinstellungen</h2>
+  <p class="muted small">Diese Werte überschreiben die Umgebungsvariablen aus Hostinger und bleiben über Updates erhalten.
+    „Zurücksetzen“ nimmt wieder den Wert aus der Umgebungsvariable. Domain, Secret-Key und Cookie-Einstellungen bleiben bewusst in Hostinger.</p>
+  <form method="post" action="/admin/settings" class="stack">
+    {% for s in settings_rows %}
+    <div class="setrow">
+      {% if s.type == 'bool' %}
+        <label class="check"><input type="checkbox" name="{{ s.key }}" value="1" {{ 'checked' if s.value }}> {{ s.label }}</label>
+      {% else %}
+        <label>{{ s.label }}
+          <input name="{{ s.key }}" {% if s.type == 'int' %}type="number" min="1"{% elif s.secret %}type="password" autocomplete="off" placeholder="{{ 'gespeichert, leer lassen = unverändert' if s.set else '' }}"{% endif %}
+                 value="{{ '' if s.secret else s.value }}"></label>
+      {% endif %}
+      <p class="muted small"><code>{{ s.key }}</code> · {{ s.help }}{% if s.restart %} <b>Wirkt nach Neustart.</b>{% endif %}
+        {% if s.overridden %} · im Admin geändert <label class="check inline"><input type="checkbox" name="reset_{{ s.key }}" value="1"> zurücksetzen</label>{% else %} · aus Umgebungsvariable{% endif %}</p>
+    </div>
+    {% endfor %}
+    <button class="primary">Speichern</button>
+  </form>
+</section>
 {% endblock %}

@@ -39,6 +39,7 @@ SOURCE_RANK = {"workday": 0, "jobsch": 1, "arbeitsagentur": 2, "adzuna": 3, "lin
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    config.apply_overrides()
     cleanup_stale_tasks()
     from . import salary
     salary.warm_up()
@@ -748,7 +749,7 @@ def profile_personal(request: Request, full_name: str = Form(""), address: str =
 def settings_page(request: Request, user: User = Depends(current_user)):
     cfg = user.cfg()
     return render(request, "settings.html", user, cfg=cfg, key_mask=security.mask_key(security.decrypt(user.ai_key_enc)),
-                  adzuna=AdzunaSource.available())
+                  adzuna=AdzunaSource.available(), providers=ai.PROVIDERS, models=ai.MODELS)
 
 
 @app.post("/settings")
@@ -791,18 +792,25 @@ async def settings_save(request: Request, user: User = Depends(current_user), db
 
 @app.post("/settings/ai")
 def settings_ai(request: Request, ai_provider: str = Form("anthropic"), ai_model: str = Form(""),
+                ai_model_custom: str = Form(""), letter_model_custom: str = Form(""),
                 ai_effort: str = Form(""), letter_model: str = Form(""), letter_effort: str = Form(""),
                 api_key: str = Form(""), base_url: str = Form(""), auto_ai_top_n: int = Form(0),
                 remove_key: str = Form(""), user: User = Depends(current_user), db=Depends(get_db)):
     s = dict(user.settings or {})
-    if ai_provider not in ("anthropic", "openai"):
+    if ai_provider not in ai.PROVIDERS:
         ai_provider = "anthropic"
+    if ai_model == "__other":
+        ai_model = ai_model_custom
+    if letter_model == "__other":
+        letter_model = letter_model_custom
     if ai_provider != s.get("ai_provider", "anthropic") and not api_key.strip():
         flash(request, "Anbieter gewechselt – bitte den passenden API-Key eintragen.", "error")
     base_url = base_url.strip()
     if base_url and not base_url.startswith("https://"):
         flash(request, "Die Basis-URL muss mit https:// beginnen.", "error")
         base_url = ""
+    if ai_provider == "other" and not base_url:
+        flash(request, "Für „Andere“ brauchst du die Basis-URL des Anbieters (OpenAI-kompatibel, z. B. …/v1).", "error")
     s.update(ai_effort=ai_effort if ai_effort in ai.EFFORTS else "",
              letter_model=letter_model.strip(),
              letter_effort=letter_effort if letter_effort in ai.EFFORTS else "")
@@ -819,9 +827,14 @@ def settings_ai(request: Request, ai_provider: str = Form("anthropic"), ai_model
 
 
 @app.post("/settings/ai/models")
-def settings_ai_models(user: User = Depends(current_user)):
+def settings_ai_models(ai_provider: str = Form(""), base_url: str = Form(""), api_key: str = Form(""),
+                       user: User = Depends(current_user)):
+    """Models of the provider currently chosen in the form (even before saving)."""
+    cfg = user.cfg()
+    if ai_provider in ai.PROVIDERS:
+        cfg = {**cfg, "ai_provider": ai_provider, "base_url": base_url.strip() if base_url.strip().startswith("https://") else ""}
     try:
-        return {"models": ai.list_models(user.cfg(), security.decrypt(user.ai_key_enc))}
+        return {"models": ai.list_models(cfg, api_key.strip() or security.decrypt(user.ai_key_enc))}
     except ai.AIError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
 
@@ -878,13 +891,13 @@ def _delete_user(db, user: User) -> None:
 # -------------------------------------------------------------- sources ---
 
 @app.get("/sources", response_class=HTMLResponse)
-def sources_page(request: Request, user: User = Depends(current_user), db=Depends(get_db)):
+def sources_page(request: Request, user: User = Depends(admin_user), db=Depends(get_db)):
     counts = dict(db.execute(select(Job.source, func.count(Job.id)).group_by(Job.source)).all())
     return render(request, "sources.html", user, counts=counts, cfg=user.cfg(), adzuna=AdzunaSource.available())
 
 
 @app.post("/sources/test/{key}")
-def source_test(key: str, user: User = Depends(current_user)):
+def source_test(key: str, user: User = Depends(admin_user)):
     if key not in SOURCES:
         raise HTTPException(404)
     cfg = user.cfg()
@@ -919,8 +932,75 @@ def source_test(key: str, user: User = Depends(current_user)):
 def admin_page(request: Request, user: User = Depends(admin_user), db=Depends(get_db)):
     users = db.scalars(select(User).order_by(User.id)).all()
     counts = dict(db.execute(select(UserJob.user_id, func.count(UserJob.id)).group_by(UserJob.user_id)).all())
-    return render(request, "admin.html", user, users=users, counts=counts,
-                  allow_reg=config.ALLOW_REGISTRATION, invite=bool(config.INVITE_CODE))
+    ov = config.overrides()
+    settings_rows = []
+    for k, (typ, label, help_, restart, secret) in config.EDITABLE.items():
+        val = getattr(config, k)
+        settings_rows.append({"key": k, "type": typ.__name__, "label": label, "help": help_, "restart": restart,
+                              "secret": secret, "value": ("" if secret else val), "set": bool(val) if secret else None,
+                              "overridden": k in ov})
+    new_pw = request.session.pop("new_user_pw", None)
+    return render(request, "admin.html", user, users=users, counts=counts, settings_rows=settings_rows, new_pw=new_pw)
+
+
+@app.post("/admin/settings")
+async def admin_settings(request: Request, user: User = Depends(admin_user)):
+    form = await request.form()
+    changes, reset = {}, []
+    for k, (typ, _l, _h, _r, secret) in config.EDITABLE.items():
+        if form.get(f"reset_{k}"):
+            reset.append(k)
+            continue
+        raw = form.get(k)
+        if typ is bool:
+            new = bool(raw)
+        elif raw is None:
+            continue
+        else:
+            raw = str(raw).strip()
+            if secret and not raw:
+                continue            # empty = keep the stored secret
+            if typ is int:
+                try:
+                    new = max(1, int(raw))
+                except ValueError:
+                    flash(request, f"{config.EDITABLE[k][1]}: bitte eine Zahl eingeben.", "error")
+                    continue
+            else:
+                new = raw
+        if new != getattr(config, k) or secret:
+            changes[k] = new
+    config.save_overrides(changes, reset)
+    flash(request, "Einstellungen gespeichert." + (" Manche wirken erst nach einem Neustart des Containers."
+                                                  if any(config.EDITABLE[k][3] for k in changes) else ""))
+    return RedirectResponse("/admin#system", status_code=303)
+
+
+@app.post("/admin/user/new")
+def admin_new_user(request: Request, email: str = Form(...), password: str = Form(""), is_admin: str = Form(""),
+                   user: User = Depends(admin_user), db=Depends(get_db)):
+    import secrets as _secrets
+    email = email.strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        flash(request, "Bitte eine gültige E-Mail-Adresse angeben.", "error")
+        return RedirectResponse("/admin", status_code=303)
+    if db.scalar(select(User).where(User.email == email)):
+        flash(request, "Diese E-Mail hat bereits ein Konto.", "error")
+        return RedirectResponse("/admin", status_code=303)
+    generated = not password
+    if generated:
+        password = _secrets.token_urlsafe(9)
+    elif len(password) < 10:
+        flash(request, "Das Passwort braucht mindestens 10 Zeichen.", "error")
+        return RedirectResponse("/admin", status_code=303)
+    s = dict(DEFAULT_SETTINGS)
+    s["email"] = email
+    db.add(User(email=email, password_hash=security.hash_password(password), is_admin=bool(is_admin), settings=s))
+    db.commit()
+    if generated:
+        request.session["new_user_pw"] = {"email": email, "password": password}
+    flash(request, f"Konto für {email} angelegt.")
+    return RedirectResponse("/admin", status_code=303)
 
 
 @app.post("/admin/user/{uid}/toggle-admin")

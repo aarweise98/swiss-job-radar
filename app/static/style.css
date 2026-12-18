@@ -398,3 +398,10 @@ article.job.saved { box-shadow: inset 4px 0 0 #22b88d; transition: box-shadow .2
 .cv-result { border-top: 1px solid var(--line); margin-top: .8rem; padding-top: .8rem; }
 .cv-head { font-weight: 650; margin: .2rem 0; }
 .cv-actions select { width: auto; }
+
+.stack.narrow { max-width: 30rem; }
+.setrow { border-bottom: 1px solid var(--line); padding-bottom: .6rem; }
+.setrow p { margin: .25rem 0 0; }
+label.check.inline { display: inline-flex; gap: .3rem; font-weight: 400; }
+code.pw { font-size: 1rem; padding: .1rem .4rem; background: #fff; border-radius: 6px; user-select: all; }
+.setrow input:not([type=checkbox]) { max-width: 30rem; }

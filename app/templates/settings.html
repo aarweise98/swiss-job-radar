@@ -60,35 +60,38 @@
 
 <div>
 <section class="card" id="ki">
-  <h2>KI (Claude oder OpenAI)</h2>
-  <p class="muted small">Für Bewertung und Anschreiben nutzt die App deinen eigenen API-Key. Ein Claude.ai- oder ChatGPT-Abo reicht dafür nicht –
-    den Key erstellst du unter platform.claude.com bzw. platform.openai.com. Er wird verschlüsselt gespeichert und nur für deine Anfragen verwendet.</p>
-  <form method="post" action="/settings/ai" class="stack">
+  <h2>KI</h2>
+  <p class="muted small">Für Bewertung, Anschreiben und CV nutzt die App deinen eigenen API-Key. Ein Claude.ai-, ChatGPT- oder Gemini-Abo reicht dafür nicht,
+    den Key erstellst du in der Entwicklerkonsole des Anbieters. Er wird verschlüsselt gespeichert und nur für deine Anfragen verwendet.</p>
+  <form method="post" action="/settings/ai" class="stack" id="aiform">
     <label>Anbieter<select name="ai_provider" id="provider">
-      <option value="anthropic" {{ 'selected' if cfg.ai_provider=='anthropic' }}>Anthropic (Claude)</option>
-      <option value="openai" {{ 'selected' if cfg.ai_provider=='openai' }}>OpenAI (oder kompatibel)</option></select></label>
+      {% for k, n in providers.items() %}<option value="{{ k }}" {{ 'selected' if (cfg.ai_provider or 'anthropic') == k }}>{{ n }}</option>{% endfor %}</select></label>
     <label>API-Key {% if key_mask %}<span class="muted small">(gespeichert: {{ key_mask }})</span>{% endif %}
-      <input type="password" name="api_key" autocomplete="off" placeholder="{{ 'leer lassen = unverändert' if key_mask else 'sk-…' }}"></label>
+      <input type="password" name="api_key" autocomplete="off" placeholder="{{ 'leer lassen = unverändert' if key_mask else 'API-Key' }}"></label>
     {% set efforts = [('', 'Standard des Modells'), ('low', 'Niedrig'), ('medium', 'Mittel'), ('high', 'Hoch'), ('xhigh', 'Sehr hoch'), ('max', 'Maximal')] %}
     <div class="row2">
       <label>Modell für Bewertungen
-        <input name="ai_model" id="aimodel" value="{{ cfg.ai_model }}" list="modellist" placeholder="z. B. claude-sonnet-5-5"></label>
+        <select name="ai_model" class="modelsel" data-current="{{ cfg.ai_model }}" data-custom="ai_model_custom"></select>
+        <input name="ai_model_custom" class="modelcustom" placeholder="Modellname inkl. Version, z. B. claude-sonnet-5-5" value="{{ cfg.ai_model }}" hidden></label>
       <label>Denkstufe
         <select name="ai_effort">{% for v, n in efforts %}<option value="{{ v }}" {{ 'selected' if (cfg.ai_effort or '') == v }}>{{ n }}</option>{% endfor %}</select></label>
     </div>
     <div class="row2">
-      <label>Modell für Anschreiben
-        <input name="letter_model" value="{{ cfg.letter_model }}" list="modellist" placeholder="leer = wie Bewertungen"></label>
+      <label>Modell für Anschreiben und CV
+        <select name="letter_model" class="modelsel" data-current="{{ cfg.letter_model }}" data-custom="letter_model_custom" data-allow-empty="1"></select>
+        <input name="letter_model_custom" class="modelcustom" placeholder="Modellname inkl. Version" value="{{ cfg.letter_model }}" hidden></label>
       <label>Denkstufe
         <select name="letter_effort">{% for v, n in efforts %}<option value="{{ v }}" {{ 'selected' if (cfg.letter_effort or '') == v }}>{{ n }}</option>{% endfor %}</select></label>
     </div>
-    <datalist id="modellist"></datalist>
-    <p class="muted small">Empfehlung: Bewertungen mit <code>claude-sonnet-5-5</code>, Anschreiben mit <code>claude-opus-5-5</code> auf „Hoch“. Höhere Denkstufen schreiben gründlicher, kosten aber mehr. Nicht jedes Modell kennt jede Stufe – „Verbindung testen“ zeigt es.</p>
+    <script type="application/json" id="modeldata">{{ models|tojson }}</script>
+    <p class="muted small">Empfehlung: Bewertungen mit Claude Sonnet, Anschreiben und CV mit Claude Opus auf „Hoch“. Höhere Denkstufen schreiben gründlicher, kosten aber mehr.
+      „Modelle laden“ holt die Liste direkt beim Anbieter, „Andere…“ erlaubt jeden Modellnamen.</p>
     <div class="actions"><button type="button" onclick="loadModels(this)">Modelle laden</button>
       <button type="button" onclick="testAi(this)">Verbindung testen</button></div>
     <label>Eigene Basis-URL (optional)
-      <input name="base_url" value="{{ cfg.base_url or cfg.openai_base_url }}" placeholder="leer = direkt bei Anthropic bzw. OpenAI">
-      <span class="muted small">Für Claude über Azure AI Foundry: Anbieter „Anthropic“, URL <code>https://&lt;ressource&gt;.services.ai.azure.com/anthropic/v1</code>, als Modell den Deployment-Namen und den Azure-Key eintragen.</span></label>
+      <input name="base_url" value="{{ cfg.base_url or cfg.openai_base_url }}" placeholder="leer = direkt beim Anbieter">
+      <span class="muted small">Nötig bei „Andere“ (z. B. Mistral, Azure OpenAI, ein eigener Server mit OpenAI-kompatibler Schnittstelle).
+        Für Claude über Azure AI Foundry: Anbieter „Anthropic“, URL <code>https://&lt;ressource&gt;.services.ai.azure.com/anthropic/v1</code>, als Modell „Andere…“ mit dem Deployment-Namen.</span></label>
     <label>Nach jeder Suche die besten … neuen Stellen automatisch per KI bewerten
       <input type="number" name="auto_ai_top_n" value="{{ cfg.auto_ai_top_n }}" min="0" max="30"></label>
     <div class="actions"><button class="primary">Speichern</button>

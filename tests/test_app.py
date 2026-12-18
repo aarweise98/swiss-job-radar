@@ -213,6 +213,27 @@ def test_flow(client, monkeypatch):
     wait_tasks(uid)
     assert len(calls) == 2
 
-    # admin page for first user only
+    # admin page for first user only; sources live under admin
     assert client.get("/admin").status_code == 200
     assert c2.get("/admin").status_code == 403
+    assert c2.get("/sources").status_code == 403 and client.get("/sources").status_code == 200
+
+    # admin creates a user with a generated password, shown once
+    r = client.post("/admin/user/new", headers=H, data={"email": "kollege@example.ch"})
+    assert "kollege@example.ch" in r.text and 'class="pw"' in r.text
+    assert 'class="pw"' not in client.get("/admin").text
+
+    # admin overrides an environment setting at runtime
+    from app import config as _cfg
+    client.post("/admin/settings", headers=H, data={"MAX_DETAILS_PER_RUN": "33", "INVITE_CODE": "abc", "ALLOW_REGISTRATION": "1"})
+    assert _cfg.MAX_DETAILS_PER_RUN == 33 and _cfg.INVITE_CODE == "abc"
+    client.post("/admin/settings", headers=H, data={"reset_MAX_DETAILS_PER_RUN": "1", "reset_INVITE_CODE": "1",
+                                                    "ALLOW_REGISTRATION": "1"})
+    assert _cfg.MAX_DETAILS_PER_RUN == _cfg.ENV_DEFAULTS["MAX_DETAILS_PER_RUN"]
+
+    # provider "Gemini" and a custom model name via "Andere…"
+    client.post("/settings/ai", headers=H, data={"ai_provider": "gemini", "ai_model": "__other",
+                                                 "ai_model_custom": "gemini-9-test", "letter_model": "", "ai_effort": "",
+                                                 "letter_effort": ""})
+    cfg_now = client.get("/settings").text
+    assert "gemini-9-test" in cfg_now and "Google Gemini" in cfg_now

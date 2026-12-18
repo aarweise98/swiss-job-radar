@@ -188,3 +188,61 @@ async function runAssessment(btn) {
   if (j.error) { alert(j.error); return; }
   location.reload();
 }
+
+// ---- job map: select, zoom, pan ----
+document.addEventListener("DOMContentLoaded", () => {
+  const map = document.querySelector(".jobmap");
+  if (!map) return;
+  const pick = (k) => {
+    document.querySelectorAll(".mapgroup").forEach(g => g.hidden = g.dataset.k !== k);
+    map.querySelectorAll(".mk").forEach(m => m.classList.toggle("sel", m.dataset.k === k));
+  };
+  let vb = { x: -500, y: -500, w: 1000 };
+  const fixed = [...map.querySelectorAll(".fix")];
+  const apply = () => {
+    map.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.w}`);
+    const k = vb.w / 1000;
+    fixed.forEach(g => g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) scale(${k})`));
+    map.classList.toggle("zoomed", vb.w < 550);
+  };
+  const toMap = (cx, cy) => {
+    const r = map.getBoundingClientRect();
+    return { x: vb.x + (cx - r.left) / r.width * vb.w, y: vb.y + (cy - r.top) / r.height * vb.w };
+  };
+  const zoomAt = (f, cx, cy) => {
+    const p = cx === undefined ? { x: vb.x + vb.w / 2, y: vb.y + vb.w / 2 } : toMap(cx, cy);
+    const w = Math.min(1600, Math.max(70, vb.w * f));
+    vb.x = p.x - (p.x - vb.x) * w / vb.w; vb.y = p.y - (p.y - vb.y) * w / vb.w; vb.w = w;
+    apply();
+  };
+  map.addEventListener("wheel", e => { e.preventDefault(); zoomAt(Math.exp(e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
+  map.addEventListener("dblclick", e => zoomAt(0.5, e.clientX, e.clientY));
+  const ptrs = new Map(); let last = null, moved = 0, pinch = null;
+  map.addEventListener("pointerdown", e => { ptrs.set(e.pointerId, e); moved = 0; last = e;
+    if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); } });
+  map.addEventListener("pointermove", e => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, e);
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      if (pinch) zoomAt(pinch / d, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+      pinch = d; moved += 10; return;
+    }
+    const r = map.getBoundingClientRect();
+    const dx = (e.clientX - last.clientX) / r.width * vb.w, dy = (e.clientY - last.clientY) / r.height * vb.w;
+    moved += Math.abs(e.clientX - last.clientX) + Math.abs(e.clientY - last.clientY);
+    vb.x -= dx; vb.y -= dy; last = e; apply();
+  });
+  const up = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (ptrs.size === 1) last = [...ptrs.values()][0]; };
+  map.addEventListener("pointerup", up); map.addEventListener("pointercancel", up); map.addEventListener("pointerleave", up);
+  map.querySelectorAll(".mk").forEach(m => {
+    m.addEventListener("click", () => { if (moved < 6) pick(m.dataset.k); });
+    m.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(m.dataset.k); } });
+  });
+  document.querySelectorAll(".mapctl button").forEach(b => b.addEventListener("click", () => {
+    if (b.dataset.zoom === "in") zoomAt(0.6); else if (b.dataset.zoom === "out") zoomAt(1 / 0.6);
+    else { vb = { x: -500, y: -500, w: 1000 }; apply(); }
+  }));
+  pick("0");
+});

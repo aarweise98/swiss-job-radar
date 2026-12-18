@@ -75,7 +75,7 @@ def analyse(db, user_id: int, prof_skills: set[str]) -> dict | None:
             "skills": [(s, pct(c)) for s, c in per_skill.most_common(25)]}
 
 
-YOU, TARGET = "#22b88d", "#e07f2e"      # validated pair on the navy scope (OKLab ΔE 23.6, CVD 11.1)
+YOU, TARGET = "#1a9e78", "#d9701f"      # validated pair on white (OKLab ΔE 23.8, CVD 10.5)
 RING_NAMES = {2: "Grundlagen", 4: "Praxis", 6: "Senior", 8: "Expertise", 10: "Spitze"}
 
 
@@ -98,31 +98,31 @@ def render_svg(areas: list[dict]) -> str:
 
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" class="scope-chart" viewBox="0 0 {w} {h}" role="img" font-family="Schibsted Grotesk, system-ui, sans-serif" '
          f'aria-label="Netzdiagramm: dein Niveau und das Niveau, das deine Zielstellen erwarten, je Kompetenzbereich, Skala 0 bis 10">',
-         '<defs><radialGradient id="scopeBg" cx="50%" cy="48%" r="70%"><stop offset="0" stop-color="#163a54"/>'
-         '<stop offset="1" stop-color="#0f2a3d"/></radialGradient>'
+         '<defs><radialGradient id="scopeBg" cx="50%" cy="48%" r="65%"><stop offset="0" stop-color="#eef7f3"/>'
+         '<stop offset="1" stop-color="#ffffff"/></radialGradient>'
          '<filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter></defs>',
-         f'<rect width="{w}" height="{h}" rx="18" fill="url(#scopeBg)"/>']
+         f'<rect width="{w}" height="{h}" rx="18" fill="url(#scopeBg)" stroke="#dbe2e6"/>']
     for lvl in (2, 4, 6, 8, 10):
         ring = " ".join(f"{x:.1f},{y:.1f}" for x, y in (pt(i, lvl) for i in range(k)))
         dash = "2 6" if lvl == 10 else "1 5" if lvl != 6 else "4 4"
         width = 1.3 if lvl == 6 else 1
-        o.append(f'<polygon points="{ring}" fill="none" stroke="#3a6787" stroke-width="{width}" stroke-dasharray="{dash}"/>')
+        o.append(f'<polygon points="{ring}" fill="none" stroke="#b9c8d0" stroke-width="{width}" stroke-dasharray="{dash}"/>')
     for i in range(k):
         x, y = pt(i, 10)
-        o.append(f'<line x1="{cx:.1f}" y1="{cy:.1f}" x2="{x:.1f}" y2="{y:.1f}" stroke="#2d5573" stroke-width=".8" stroke-dasharray="1 6"/>')
+        o.append(f'<line x1="{cx:.1f}" y1="{cy:.1f}" x2="{x:.1f}" y2="{y:.1f}" stroke="#c9d5db" stroke-width=".9" stroke-dasharray="1 6"/>')
+    req = " ".join(f"{x:.1f},{y:.1f}" for x, y in (pt(i, a["required"]) for i, a in enumerate(areas)))
+    you = " ".join(f"{x:.1f},{y:.1f}" for x, y in (pt(i, a["level"]) for i, a in enumerate(areas)))
+    o.append(f'<polygon points="{req}" fill="none" stroke="{TARGET}" stroke-width="2" stroke-dasharray="7 5" stroke-linejoin="round"/>')
+    o.append(f'<polygon points="{you}" fill="none" stroke="{YOU}" stroke-width="8" opacity=".16" filter="url(#glow)"/>')
+    o.append(f'<polygon points="{you}" fill="none" stroke="{YOU}" stroke-width="2.6" stroke-linejoin="round"/>')
+
     # ring names along the first gap between axes
     a_mid = ang(0) - math.pi / k
     for lvl, name in RING_NAMES.items():
         x = cx + r * lvl / 10 * math.cos(a_mid) * math.cos(math.pi / k)
         y = cy + r * lvl / 10 * math.sin(a_mid) * math.cos(math.pi / k)
-        o.append(f'<text x="{x + 4:.1f}" y="{y - 3:.1f}" fill="#8fb0c4" font-size="13" letter-spacing=".02em" '
-                 f'stroke="#12324a" stroke-width="4" paint-order="stroke" stroke-linejoin="round">{lvl} {name}</text>')
-
-    req = " ".join(f"{x:.1f},{y:.1f}" for x, y in (pt(i, a["required"]) for i, a in enumerate(areas)))
-    you = " ".join(f"{x:.1f},{y:.1f}" for x, y in (pt(i, a["level"]) for i, a in enumerate(areas)))
-    o.append(f'<polygon points="{req}" fill="none" stroke="{TARGET}" stroke-width="2" stroke-dasharray="7 5" stroke-linejoin="round"/>')
-    o.append(f'<polygon points="{you}" fill="none" stroke="{YOU}" stroke-width="9" opacity=".28" filter="url(#glow)"/>')
-    o.append(f'<polygon points="{you}" fill="none" stroke="{YOU}" stroke-width="2.6" stroke-linejoin="round"/>')
+        o.append(f'<text x="{x + 4:.1f}" y="{y - 3:.1f}" fill="#6b7f8c" font-size="13" letter-spacing=".02em" '
+                 f'stroke="#ffffff" stroke-width="4" paint-order="stroke" stroke-linejoin="round">{lvl} {name}</text>')
 
     for i, a in enumerate(areas):
         tip = escape(f'{a["name"]}: du {_fmt(a["level"])} von 10, deine Zielstellen erwarten {_fmt(a["required"])}. '
@@ -130,8 +130,8 @@ def render_svg(areas: list[dict]) -> str:
         rx, ry = pt(i, a["required"])
         yx, yy = pt(i, a["level"])
         o.append(f'<g><title>{tip}</title>'
-                 f'<circle cx="{rx:.1f}" cy="{ry:.1f}" r="4" fill="#0f2a3d" stroke="{TARGET}" stroke-width="2"/>'
-                 f'<circle cx="{yx:.1f}" cy="{yy:.1f}" r="5.5" fill="{YOU}" stroke="#0f2a3d" stroke-width="2"/>'
+                 f'<circle cx="{rx:.1f}" cy="{ry:.1f}" r="4" fill="#ffffff" stroke="{TARGET}" stroke-width="2"/>'
+                 f'<circle cx="{yx:.1f}" cy="{yy:.1f}" r="5.5" fill="{YOU}" stroke="#ffffff" stroke-width="2"/>'
                  f'<circle cx="{yx:.1f}" cy="{yy:.1f}" r="16" fill="transparent"/></g>')
         lx, ly = pt(i, 11.4)
         c = math.cos(ang(i))
@@ -141,9 +141,9 @@ def render_svg(areas: list[dict]) -> str:
         y0 = ly - 26 if top else ly + 8 if bottom else ly - 8
         gap = a["required"] - a["level"]
         marker = (f'<tspan fill="{TARGET}">▲ </tspan>' if gap >= 1.5 else "")
-        o.append(f'<text x="{lx:.1f}" y="{y0:.1f}" text-anchor="{anchor}" fill="#eef5f8" font-size="19" font-weight="620">'
+        o.append(f'<text x="{lx:.1f}" y="{y0:.1f}" text-anchor="{anchor}" fill="#10202c" font-size="19" font-weight="620">'
                  f'{marker}{escape(a["name"])}</text>')
-        o.append(f'<text x="{lx:.1f}" y="{y0 + 23:.1f}" text-anchor="{anchor}" fill="#9fbccd" font-size="16">du <tspan fill="#eef5f8" font-weight="650">{_fmt(a["level"])}</tspan>'
-                 f'  ·  Ziel <tspan fill="#eef5f8" font-weight="650">{_fmt(a["required"])}</tspan></text>')
+        o.append(f'<text x="{lx:.1f}" y="{y0 + 23:.1f}" text-anchor="{anchor}" fill="#586a78" font-size="16">du <tspan fill="#10202c" font-weight="650">{_fmt(a["level"])}</tspan>'
+                 f'  ·  Ziel <tspan fill="#10202c" font-weight="650">{_fmt(a["required"])}</tspan></text>')
     o.append("</svg>")
     return "".join(o)

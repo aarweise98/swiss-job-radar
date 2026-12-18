@@ -280,6 +280,8 @@ Regeln:
 - Nur was der Lebenslauf konkret belegt, zählt. Schlagworte, Jobtitel und Selbstbeschreibungen ohne Beleg zählen wenig, Zertifikate allein höchstens 3.
 - "required" ist das Niveau, das die typischen Zielstellen oben in diesem Bereich erwarten (nicht das Maximum einzelner Ausreisser).
 - Ein realistisches Profil hat klare Schwerpunkte und deutliche Schwächen. Gib halbe Punkte nur, wenn nötig.
+- Behaupte Unstimmigkeiten im Lebenslauf (Lücken, Überschneidungen, unplausible Daten) nur, wenn du sie an konkreten
+  Datumsangaben zeigen kannst, und nenne diese Daten. Lies Monatsangaben genau: 07/2026 bis 08/2026 ist ein nahtloser Wechsel.
 
 Gib genau dieses JSON zurück. Texte auf Deutsch, sprich die Person mit "du" an, keine Gedankenstriche, knapp:
 {{"years_experience": <Zahl>,

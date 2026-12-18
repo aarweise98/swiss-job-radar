@@ -16,12 +16,19 @@
 {% if jmap %}
 <div class="mapview">
   <figure class="mapfig">
-    {{ jmap.svg|safe }}
+    <div class="mapframe">
+      {{ jmap.svg|safe }}
+      <div class="mapctl">
+        <button type="button" data-zoom="in" aria-label="Hineinzoomen">+</button>
+        <button type="button" data-zoom="out" aria-label="Herauszoomen">−</button>
+        <button type="button" data-zoom="reset" aria-label="Ganze Karte">⤢</button>
+      </div>
+    </div>
     <figcaption class="maplegend">
       <span><i style="background:#22b88d"></i>Fit ab 70 %</span>
       <span><i style="background:#7fcfb2"></i>50 bis 69 %</span>
       <span><i style="background:#5d7f96"></i>unter 50 %</span>
-      <span class="muted">Grösse = Zahl der Stellen am Ort{% if jmap.no_place %} · {{ jmap.no_place }} ohne bekannten Ort nicht auf der Karte{% endif %}</span>
+      <span class="muted">Scrollen oder Pinch zum Zoomen, ziehen zum Verschieben. Grösse = Zahl der Stellen am Ort{% if jmap.no_place %} · {{ jmap.no_place }} ohne bekannten Ort nicht auf der Karte{% endif %}</span>
     </figcaption>
   </figure>
   <aside class="mappanel" aria-live="polite">

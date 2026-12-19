@@ -316,6 +316,10 @@ def jobs_page(request: Request, user: User = Depends(current_user), db=Depends(g
     pay = {}
     if True:
         for rep, _ in items:
+            pr = salary.posted_range(rep.job.description or "")
+            if pr and pr["yearly"]:
+                pay[rep.id] = f"CHF {round(pr['lo'] / 1000)}–{round(pr['hi'] / 1000)}k laut Inserat"
+                continue
             b = salary.band(rep.job, cfg.get("salary_age", "-1"))
             if b:
                 pay[rep.id] = salary.short_year(b)
@@ -365,7 +369,7 @@ def job_detail(request: Request, uj_id: int, isco: str = "", user: User = Depend
            if cv.strip() else None)
     return render(request, "job.html", user, uj=uj, job=job, has_key=bool(user.ai_key_enc),
                   swiss_default=swiss_default, lang_default=lang_default, band=band,
-                  posted_pay=salary.posted(job.description or ""), isco_groups=salary.GROUPS, chf=salary.chf, ats=ats)
+                  posted_pay=salary.posted_range(job.description or ""), isco_groups=salary.GROUPS, chf=salary.chf, ats=ats)
 
 
 @app.post("/jobs/{uj_id}/cv")

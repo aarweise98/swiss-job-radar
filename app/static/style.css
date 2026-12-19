@@ -416,3 +416,6 @@ code.pw { font-size: 1rem; padding: .1rem .4rem; background: #fff; border-radius
 #letterbox.is-empty #letter, #letterbox.is-empty .actions { display: none; }
 .letter-empty { margin: .7rem 0 0; }
 textarea.autogrow { overflow-y: auto; }
+.posted-pay { background: #f3f7f5; border: 1px solid #d5e9e0; border-radius: 12px; padding: .7rem 1rem; margin-bottom: .9rem; }
+.posted-pay p { margin: .15rem 0; }
+.pp-range { font-size: 1.2rem; font-weight: 700; }

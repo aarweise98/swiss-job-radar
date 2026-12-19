@@ -179,25 +179,42 @@ def band(job, age: str = "-1", group: str | None = None) -> dict | None:
     return None
 
 
-_POSTED = re.compile(
-    r"(?:CHF|Fr\.?|SFr\.?)\s*(\d{2,3}(?:['’.\s]?\d{3})?)\s*(k|'?000|\.-)?\s*(?:-|–|bis|to)\s*(?:CHF|Fr\.?)?\s*"
-    r"(\d{2,3}(?:['’.\s]?\d{3})?)\s*(k)?", re.I)
+_NUM = r"(\d{1,3}(?:['’.,\s]?\d{3})?)(?:\.\d{2})?"
+_POSTED = [
+    # CHF 120'000 – 140'000 · CHF 122,500 to CHF 227,500 · CHF 110k-130k
+    re.compile(r"(?:CHF|Fr\.?|SFr\.?)\s*" + _NUM + r"\s*(k|'?000|\.-)?\s*(?:-|–|bis|to|and)\s*(?:CHF|Fr\.?)?\s*"
+               + _NUM + r"\s*(k)?", re.I),
+    # 120'000 – 140'000 CHF
+    re.compile(_NUM + r"\s*(k)?\s*(?:-|–|bis|to)\s*" + _NUM + r"\s*(k)?\s*(?:CHF|Fr\.)", re.I),
+]
+
+
+def posted_range(text: str) -> dict | None:
+    """A salary range stated in the posting itself → {"lo", "hi", "yearly", "text"}."""
+    for rx in _POSTED:
+        for m in rx.finditer(text or ""):
+            g = m.groups()
+            if rx is _POSTED[0]:
+                a, ka, b_, kb = g[0], g[1], g[2], g[3]
+            else:
+                a, ka, b_, kb = g[0], g[1], g[2], g[3]
+            if ka == ".-":
+                continue
+
+            def val(s, k):
+                n = int(re.sub(r"\D", "", s))
+                return n * 1000 if (k or "").lower().startswith("k") or n < 1000 else n
+            lo, hi = val(a, ka or kb), val(b_, kb)
+            if 3000 <= lo <= hi <= 600000:
+                yearly = lo >= 30000
+                return {"lo": lo, "hi": hi, "yearly": yearly,
+                        "text": f"CHF {chf(lo)} bis {chf(hi)} {'pro Jahr' if yearly else 'pro Monat'}"}
+    return None
 
 
 def posted(text: str) -> str | None:
-    """A salary range stated in the posting itself, e.g. "CHF 120'000 – 140'000"."""
-    for m in _POSTED.finditer(text or ""):
-        if m.group(2) == ".-":
-            continue
-
-        def val(s, k):
-            n = int(re.sub(r"\D", "", s))
-            return n * 1000 if (k or "").lower().startswith("k") or n < 1000 else n
-        lo, hi = val(m.group(1), m.group(2) or m.group(4)), val(m.group(3), m.group(4))
-        if 3000 <= lo <= hi <= 600000:
-            per = "pro Jahr" if lo >= 30000 else "pro Monat"
-            return f"CHF {chf(lo)} bis {chf(hi)} {per}"
-    return None
+    r = posted_range(text)
+    return r["text"] if r else None
 
 
 def chf(n: float | None) -> str:

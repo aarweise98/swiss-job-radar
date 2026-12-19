@@ -134,11 +134,23 @@
 
     <section class="card pay">
       <h2>Gehalt</h2>
-      {% if posted_pay %}<p><b>In der Ausschreibung:</b> {{ posted_pay }}</p>{% endif %}
+      {% if posted_pay %}
+      <div class="posted-pay">
+        <p class="small muted">In der Ausschreibung genannt</p>
+        <p class="pp-range">{{ posted_pay.text }}</p>
+        {% if band and posted_pay.yearly %}
+        {% set mid = (posted_pay.lo + posted_pay.hi) / 2 %}{% set med = band.p50 * 12 %}
+        <p class="small">Die Mitte dieser Spanne (CHF {{ chf(mid) }}) liegt
+          {% if mid > med * 1.05 %}<b>über</b>{% elif mid < med * 0.95 %}<b>unter</b>{% else %}etwa <b>auf</b>{% endif %}
+          dem Marktmedian der Berufsgruppe (CHF {{ chf(med) }}).
+          {% if posted_pay.hi > band.p75 * 12 %} Das obere Ende reicht über die mittlere Hälfte des Markts hinaus, da ist Verhandlungsspielraum.{% endif %}</p>
+        {% endif %}
+      </div>
+      {% endif %}
       {% if band %}
       {% set lo, hi = band.p10 or band.p25, band.p90 or band.p75 %}
       {% set span = (hi - lo) or 1 %}
-      <p class="muted small">Marktübliches Band für diese Art Stelle, Bruttolohn Vollzeit pro Jahr (12 × Monatslohn inkl. 13. Monatslohn).</p>
+      <p class="muted small">{% if posted_pay %}Zum Vergleich: {% endif %}Marktübliches Band für diese Art Stelle, Bruttolohn Vollzeit pro Jahr (12 × Monatslohn inkl. 13. Monatslohn).</p>
       <div class="payband" role="img" aria-label="Lohnband: Mitte CHF {{ chf(band.p50 * 12) }} pro Jahr, mittlere Hälfte CHF {{ chf(band.p25 * 12) }} bis {{ chf(band.p75 * 12) }}">
         <span class="whisker" style="left:0; right:0"></span>
         <span class="iqr" style="left: {{ (band.p25 - lo) / span * 100 }}%; right: {{ (hi - band.p75) / span * 100 }}%"></span>

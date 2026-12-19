@@ -46,6 +46,10 @@ def test_groups_and_posted():
     assert salary.posted("Salär: CHF 120'000 – 140'000 plus Bonus") == "CHF 120'000 bis 140'000 pro Jahr"
     assert salary.posted("CHF 110k-130k") == "CHF 110'000 bis 130'000 pro Jahr"
     assert salary.posted("Spesen CHF 50.- bis 100.-") is None
+    assert salary.posted("Expected Annual Base Salary Range for role: CHF 122,500 to CHF 227,500") == \
+        "CHF 122'500 bis 227'500 pro Jahr"
+    assert salary.posted("Salary 110'000 - 130'000 CHF plus bonus") == "CHF 110'000 bis 130'000 pro Jahr"
+    assert salary.posted_range("CHF 9'500 – 11'000 pro Monat")["yearly"] is False
     assert salary.region_for(47.38, 8.54) == "4" and salary.region_for(46.0, 8.95) == "7"
 
 

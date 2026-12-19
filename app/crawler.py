@@ -84,7 +84,7 @@ def score_user_job(uj: UserJob, job: Job, cfg: dict, profile: str, pskills: set,
         uj.priority = round(uj.priority * 0.3, 1)
 
 
-SCORING_VERSION = 2
+SCORING_VERSION = 3
 
 
 def rescore_outdated_users() -> None:

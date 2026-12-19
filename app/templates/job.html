@@ -38,6 +38,8 @@
         <dt>Treffer</dt><dd>{{ d.get('matched', [])|join(', ') or '–' }}</dd>
         <dt>Nicht im Profil</dt><dd>{{ d.get('missing', [])|join(', ') or '–' }}</dd>
         <dt>Titel / Branche / Stufe</dt><dd>{{ (d.get('title',0)*100)|int }} % / {{ (d.get('domain',0)*100)|int }} % / {{ (d.get('seniority',0)*100)|int }} %</dd>
+        {% if d.get('similarity') is not none %}<dt>Textähnlichkeit</dt><dd>{{ (d.similarity*100)|int }} % <span class="muted small">(Wortschatz der Ausschreibung vs. dein Profil)</span></dd>{% endif %}
+        {% if d.get('calibrated') %}<dt>Abgleich</dt><dd class="small">an deinen KI-Bewertungen kalibriert</dd>{% endif %}
         {% if d.get('required_years') %}<dt>Verlangt</dt><dd>{{ d.required_years }}+ Jahre</dd>{% endif %}
         {% if d.get('extra_languages') %}<dt>Sprachen</dt><dd class="bad">verlangt auch: {{ d.extra_languages|join(', ')|upper }}</dd>{% endif %}
       </dl>

@@ -43,6 +43,8 @@ async def lifespan(_app: FastAPI):
     cleanup_stale_tasks()
     from . import salary
     salary.warm_up()
+    from .crawler import rescore_outdated_users
+    rescore_outdated_users()
     sched = None
     if config.SCHEDULER_ENABLED:
         from apscheduler.schedulers.background import BackgroundScheduler

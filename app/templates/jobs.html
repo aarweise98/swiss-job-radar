@@ -18,6 +18,12 @@
 <p class="muted small status-line">{{ {'crawl':'Letzte Suche','ai':'Letzte KI-Bewertung','rescore':'Letzte Neubewertung'}.get(last_task.kind, 'Letzte Aufgabe') }} am {{ last_task.started_at|date }}:
   {% if last_task.status == 'error' %}<span class="bad">mit Fehler beendet</span>{% else %}{{ (last_task.log or '').split('\n')[-1][9:] }}{% endif %}</p>
 {% endif %}
+{% set cal = cfg.get('fit_calibration') or {} %}
+{% if cal.get('active') %}
+<p class="muted small status-line">Profilabgleich an {{ cal.n }} KI-Bewertungen kalibriert: Ø Abweichung zur KI {{ cal.mae_default|round|int }} → {{ cal.mae_cal|round|int }} Punkte.</p>
+{% elif cal.get('n') is not none and cal.n < 8 %}
+<p class="muted small status-line">Der Profilabgleich lernt aus KI-Bewertungen. Ab 8 bewerteten Stellen wird er kalibriert (bisher {{ cal.n }}).</p>
+{% endif %}
 
 <details class="filterbox" open><summary>Filter</summary>
 <form class="filters" method="get" action="/jobs">

@@ -65,8 +65,9 @@ def home_coords(user: User) -> tuple[float, float] | None:
 
 # ---------------------------------------------------------------- scoring ---
 
-def score_user_job(uj: UserJob, job: Job, cfg: dict, profile: str, pskills: set, home) -> None:
-    fit, details = compute_fit(job.title, job.description or "", profile, cfg, pskills)
+def score_user_job(uj: UserJob, job: Job, cfg: dict, profile: str, pskills: set, home,
+                   sim: float | None = None, calib: list[float] | None = None) -> None:
+    fit, details = compute_fit(job.title, job.description or "", profile, cfg, pskills, sim=sim, calib=calib)
     coords = (job.lat, job.lon) if job.lat is not None and job.lon is not None else None
     dist, near = nearest_distance(job.location_text, home, coords)
     if coords is None and near:          # remember the place, e.g. for the map
@@ -83,21 +84,78 @@ def score_user_job(uj: UserJob, job: Job, cfg: dict, profile: str, pskills: set,
         uj.priority = round(uj.priority * 0.3, 1)
 
 
+SCORING_VERSION = 2
+
+
+def rescore_outdated_users() -> None:
+    """After an update of the scoring: recompute everyone's matches once, in the background."""
+    import threading
+
+    def run():
+        with SessionLocal() as db:
+            ids = [u.id for u in db.scalars(select(User)).all()
+                   if (u.settings or {}).get("scoring_version") != SCORING_VERSION]
+        for uid in ids:
+            try:
+                rescore_user(uid)
+                with SessionLocal() as db:
+                    u = db.get(User, uid)
+                    s = dict(u.settings or {})
+                    s["scoring_version"] = SCORING_VERSION
+                    u.settings = s
+                    db.commit()
+            except Exception:  # noqa: BLE001
+                log.warning("rescore after update failed for user %s: %s", uid, traceback.format_exc())
+    threading.Thread(target=run, daemon=True).start()
+
+
 def rescore_user(user_id: int, log_fn=None) -> int:
+    """Recompute the profile match for all of a user's jobs and recalibrate it against the AI ratings."""
+    from . import calibrate
     with SessionLocal() as db:
         user = db.get(User, user_id)
         cfg = user.cfg()
         cv, li = user_profile(db, user)
-        profile = "\n".join([cv, li, cfg.get("profile_notes", "")])
+        profile = "\n".join([cv, li, cfg.get("profile_notes", ""), " ".join(cfg.get("extra_skills", []))])
         pskills = profile_skills(profile, cfg)
         home = home_coords(user)
         rows = db.scalars(select(UserJob).where(UserJob.user_id == user_id)).all()
+
+        # 1) text similarity profile ↔ posting, normalised so the best-matching tenth of the jobs ≈ 1
+        texts = {uj.id: f"{uj.job.title}\n{uj.job.title}\n{uj.job.description or ''}" for uj in rows
+                 if len(uj.job.description or "") > 200}
+        sims: dict[int, float] = {}
+        if texts and profile.strip():
+            tf = calibrate.TfIdf(list(texts.values()) + [profile])
+            pv = tf.vec(profile)
+            sims = {i: calibrate.cosine(pv, tf.vec(t)) for i, t in texts.items()}
+        top = calibrate.percentile(list(sims.values()), 0.9) or 1.0
+        simn = {i: min(1.0, v / top) for i, v in sims.items()}
+
+        # 2) default formula for everyone
         for i, uj in enumerate(rows):
-            score_user_job(uj, uj.job, cfg, profile, pskills, home)
-            if i % 50 == 49:
+            score_user_job(uj, uj.job, cfg, profile, pskills, home, sim=simn.get(uj.id))
+            if i % 100 == 99:
                 db.commit()
                 if log_fn:
                     log_fn(f"{i + 1}/{len(rows)} Stellen neu bewertet")
+
+        # 3) learn from the AI ratings, use the result only if it predicts the AI better
+        samples = [(uj.fit_details["features"], uj.fit, uj.ai_fit) for uj in rows
+                   if uj.ai_fit is not None and uj.id in simn and (uj.fit_details or {}).get("features")]
+        cal = calibrate.fit_calibration(samples)
+        log.info("fit calibration user %s: %s", user_id, {k: v for k, v in (cal or {"n": len(samples)}).items() if k != "w"})
+        if cal and cal.get("active"):
+            for uj in rows:
+                if uj.id in simn:
+                    score_user_job(uj, uj.job, cfg, profile, pskills, home, sim=simn[uj.id], calib=cal["w"])
+            if log_fn:
+                log_fn(f"Profilabgleich an {cal['n']} KI-Bewertungen kalibriert: Ø Abweichung "
+                       f"{cal['mae_default']:.0f} → {cal['mae_cal']:.0f} Punkte.")
+        s = dict(user.settings or {})
+        s["fit_calibration"] = ({**cal, "at": utcnow().isoformat(timespec="seconds")} if cal
+                                else {"active": False, "n": len(samples)})
+        user.settings = s
         db.commit()
         return len(rows)
 
@@ -326,6 +384,8 @@ def ai_batch(user_id: int, n: int, logf, only_new: bool = False, ids: list[int] 
                 logf(f"⚠ KI-Fehler: {e}")
                 break
         logf(f"{done} Stellen mit KI bewertet.")
+    if done:
+        rescore_user(user_id, logf)        # learn from the new ratings
     return {"ai_done": done}
 
 

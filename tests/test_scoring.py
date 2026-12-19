@@ -56,3 +56,26 @@ def test_outside_switzerland():
     assert outside_switzerland(J(source="arbeitsagentur", location_text="79539 Lörrach"))
     assert not outside_switzerland(J(source="linkedin", location_text="Basel, Basel, Switzerland"))
     assert not outside_switzerland(J(source="jobsch", location_text="4123 Allschwil"))
+
+
+def test_similarity_separates_and_calibration_learns():
+    import random
+    from app import calibrate
+    tf = calibrate.TfIdf([GOOD[1], BAD[1], "EPCM front end proposals, estimating, procurement for engineering projects"])
+    pv = tf.vec(CV)
+    assert calibrate.cosine(pv, tf.vec(GOOD[1])) > 2 * calibrate.cosine(pv, tf.vec(BAD[1]))
+
+    # synthetic: the AI cares about similarity and title, the default formula overrates keyword coverage
+    rnd = random.Random(3)
+    samples = []
+    for _ in range(40):
+        f = {"cov": rnd.uniform(.7, 1), "title": rnd.uniform(0, 1), "domain": rnd.choice([.35, .5, 1]),
+             "sim": rnd.uniform(0, 1), "sen": rnd.choice([.6, 1])}
+        default = 100 * (0.5 * f["cov"] + 0.3 * f["title"] + 0.2 * f["domain"])
+        ai = 100 * max(0, min(1, 0.1 + 0.45 * f["sim"] + 0.35 * f["title"] * f["sim"] + rnd.uniform(-.05, .05)))
+        samples.append((f, default, ai))
+    cal = calibrate.fit_calibration(samples)
+    assert cal["active"] and cal["mae_cal"] < cal["mae_default"] / 2
+    g, gd = compute_fit(*GOOD, CV, cfg(years_experience=8), sim=0.9, calib=cal["w"])
+    assert gd["calibrated"] and 0 <= g <= 100
+    assert calibrate.fit_calibration(samples[:5]) is None

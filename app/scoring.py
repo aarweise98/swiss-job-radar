@@ -168,7 +168,9 @@ def profile_skills(profile_text: str, cfg: dict) -> set[str]:
 
 
 def compute_fit(job_title: str, job_text: str, profile_text: str, cfg: dict,
-                prof_skills: set[str] | None = None) -> tuple[float, dict]:
+                prof_skills: set[str] | None = None, sim: float | None = None,
+                calib: list[float] | None = None) -> tuple[float, dict]:
+    """sim: text similarity profile↔posting, 0–1 (normalised per user); calib: learned weights (calibrate.py)."""
     full = f"{job_title}\n{job_text}"
     p_sk = prof_skills if prof_skills is not None else profile_skills(profile_text, cfg)
     j_sk = skills_in(full)
@@ -214,13 +216,24 @@ def compute_fit(job_title: str, job_text: str, profile_text: str, cfg: dict,
         req_flags.append("PhD")
         s_score *= 0.75
 
-    if has_desc:
-        base = 0.40 * coverage + 0.35 * t_score + 0.25 * d_score
-        if t_score < 0.35:      # the role itself is something else (e.g. sales, engineering)
-            base *= 0.7
-    else:  # only a title is known (e.g. some list-only sources)
-        base = 0.10 * 0.5 + 0.65 * t_score + 0.25 * d_score
-    fit = 100 * base * (0.5 + 0.5 * s_score)
+    features = {"cov": round(coverage, 3), "title": round(t_score, 3), "domain": round(d_score, 3),
+                "sim": round(sim, 3) if sim is not None else None, "sen": round(s_score, 3)}
+    if has_desc and calib and sim is not None:
+        from .calibrate import predict
+        fit = 100 * predict(calib, features)
+    else:
+        if has_desc and sim is not None:
+            # keywords alone are too generous: the posting's whole vocabulary has to fit the profile too
+            base = 0.22 * coverage + 0.30 * t_score + 0.13 * d_score + 0.35 * sim
+            if t_score < 0.35:
+                base *= 0.6
+        elif has_desc:
+            base = 0.40 * coverage + 0.35 * t_score + 0.25 * d_score
+            if t_score < 0.35:      # the role itself is something else (e.g. sales, engineering)
+                base *= 0.7
+        else:  # only a title is known (e.g. some list-only sources)
+            base = 0.10 * 0.5 + 0.65 * t_score + 0.25 * d_score
+        fit = 100 * base * (0.5 + 0.5 * s_score)
 
     langs = set(cfg.get("languages", ["de", "en"]))
     req = required_languages(full) - langs
@@ -233,6 +246,7 @@ def compute_fit(job_title: str, job_text: str, profile_text: str, cfg: dict,
         "domain": round(d_score, 2), "seniority": round(s_score, 2),
         "required_years": yrs, "domains": job_domains,
         "extra_languages": sorted(req), "title_only": not has_desc, "formal": req_flags,
+        "features": features, "similarity": features["sim"], "calibrated": bool(has_desc and calib and sim is not None),
     }
     return round(max(0.0, min(100.0, fit)), 1), details
 

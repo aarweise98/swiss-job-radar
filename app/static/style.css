@@ -419,3 +419,18 @@ textarea.autogrow { overflow-y: auto; }
 .posted-pay { background: #f3f7f5; border: 1px solid #d5e9e0; border-radius: 12px; padding: .7rem 1rem; margin-bottom: .9rem; }
 .posted-pay p { margin: .15rem 0; }
 .pp-range { font-size: 1.2rem; font-weight: 700; }
+
+/* ---- portal fields ---- */
+.portal { margin: .6rem 0; }
+.portal summary { cursor: pointer; font-weight: 600; font-size: .92rem; }
+.pos { border-top: 1px solid var(--line); padding: .6rem 0; }
+.pos-head { font-weight: 650; margin: 0 0 .3rem; }
+.copyfields { display: grid; grid-template-columns: 6.5rem 1fr; gap: .25rem .6rem; margin: 0; font-size: .88rem; }
+.copyfields dt { color: var(--muted); padding-top: .3rem; }
+.copyfields dd { margin: 0; }
+button.copy { all: unset; box-sizing: border-box; display: inline-block; max-width: 100%; padding: .25rem .5rem; border-radius: 6px;
+  background: #f3f6f8; border: 1px solid var(--line); cursor: copy; white-space: pre-wrap; overflow-wrap: anywhere; }
+button.copy.block { display: block; width: 100%; }
+button.copy:hover { border-color: #a9b8c2; }
+button.copy:focus-visible { outline: 2px solid var(--rhine); }
+button.copy.copied { background: #d3f3e7; border-color: #22b88d; }

@@ -116,6 +116,25 @@
         {% if t.keywords_used %}<p class="small"><b>Jetzt wörtlich drin:</b> {{ t.keywords_used|join(', ') }}</p>{% endif %}
         {% if t.not_added %}<p class="small"><b>Bewusst nicht aufgenommen</b> (im Profil nicht belegt): {{ t.not_added|join(', ') }}</p>{% endif %}
         {% if t.changes %}<details class="table-view"><summary>Was geändert wurde</summary><ul class="small">{% for c in t.changes %}<li>{{ c }}</li>{% endfor %}</ul></details>{% endif %}
+        {% if cv_positions %}
+        <details class="portal">
+          <summary>Für Bewerbungsportale (Workday & Co.): Felder zum Kopieren</summary>
+          <p class="muted small">Falls ein Portal den Lebenslauf schlecht übernimmt: Feld anklicken kopiert den Inhalt.</p>
+          {% for p in cv_positions %}
+          <div class="pos">
+            <p class="pos-head">{{ loop.index }}. {{ p.title }}</p>
+            <dl class="copyfields">
+              <dt>Stellentitel</dt><dd><button type="button" class="copy" onclick="copyField(this)">{{ p.title }}</button></dd>
+              <dt>Firma</dt><dd><button type="button" class="copy" onclick="copyField(this)">{{ p.company }}</button></dd>
+              {% if p.location %}<dt>Ort</dt><dd><button type="button" class="copy" onclick="copyField(this)">{{ p.location }}</button></dd>{% endif %}
+              <dt>Von</dt><dd><button type="button" class="copy" onclick="copyField(this)">{{ p['from'] }}</button></dd>
+              <dt>Bis</dt><dd>{% if p.current %}<span class="small">aktuelle Stelle (Häkchen „I currently work here“)</span>{% else %}<button type="button" class="copy" onclick="copyField(this)">{{ p.to }}</button>{% endif %}</dd>
+              <dt>Beschreibung</dt><dd><button type="button" class="copy block" onclick="copyField(this)">{{ p.description }}</button></dd>
+            </dl>
+          </div>
+          {% endfor %}
+        </details>
+        {% endif %}
         <div class="actions">
           <a class="btn primary" href="/jobs/{{ uj.id }}/cv.docx">Als Word (für ATS)</a>
           <a class="btn" href="/jobs/{{ uj.id }}/cv.pdf">Als PDF</a>

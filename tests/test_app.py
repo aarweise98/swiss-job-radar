@@ -190,7 +190,9 @@ def test_flow(client, monkeypatch):
     assert r.status_code == 200 and r.content[:2] == b"PK"
     import docx as _docx, io as _io
     body = "\n".join(p.text for p in _docx.Document(_io.BytesIO(r.content)).paragraphs)
-    assert "Professional Experience" in body and "Led steering committees" in body
+    assert "WORK EXPERIENCE" in body and "Led steering committees" in body
+    assert "\nSenior Consultant\nELCA\n01/2026 - 07/2026\n" in body      # one field per line for Workday
+    assert "Für Bewerbungsportale" in client.get("/jobs/1").text
     assert client.get("/jobs/1/cv.pdf").content[:4] == b"%PDF"
     monkeypatch.setattr(ai, "complete", fake_complete)
 

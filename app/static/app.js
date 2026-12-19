@@ -338,3 +338,9 @@ function notesChanged(id) {
     st.textContent = j.error ? "nicht gespeichert" : "gespeichert";
   }, 900);
 }
+
+async function copyField(btn) {
+  try { await navigator.clipboard.writeText(btn.textContent.trim()); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents(btn); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand("copy"); }
+  btn.classList.add("copied"); setTimeout(() => btn.classList.remove("copied"), 900);
+}

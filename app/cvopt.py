@@ -12,12 +12,40 @@ from .letter import DEFAULT_COLOR, _color, contact_line
 from .scoring import SKILLS, skills_in
 from .textutil import norm
 
-HEADINGS = {
-    "de": {"summary": "Profil", "experience": "Berufserfahrung", "education": "Ausbildung",
-           "certifications": "Zertifikate", "skills": "Kompetenzen", "languages": "Sprachen"},
-    "en": {"summary": "Profile", "experience": "Professional Experience", "education": "Education",
-           "certifications": "Certifications", "skills": "Skills", "languages": "Languages"},
+HEADINGS = {   # the plain section names ATS parsers (Workday, SuccessFactors …) look for
+    "de": {"summary": "PROFIL", "experience": "BERUFSERFAHRUNG", "education": "AUSBILDUNG",
+           "certifications": "ZERTIFIKATE", "skills": "KOMPETENZEN", "languages": "SPRACHEN"},
+    "en": {"summary": "SUMMARY", "experience": "WORK EXPERIENCE", "education": "EDUCATION",
+           "certifications": "CERTIFICATIONS", "skills": "SKILLS", "languages": "LANGUAGES"},
 }
+NOW = {"de": "heute", "en": "Present"}
+
+
+def split_dates(dates: str, lang: str = "en") -> tuple[str, str]:
+    """'01/2026 – 07/2026' → ('01/2026', '07/2026'); 'heute'/'today' → the language's word for now."""
+    parts = re.split(r"\s*(?:–|—|-|bis|to)\s*", (dates or "").strip(), maxsplit=1)
+    start = parts[0].strip() if parts else ""
+    end = parts[1].strip() if len(parts) > 1 else ""
+    if re.fullmatch(r"(heute|today|present|now|aktuell|current|laufend)", end, re.I):
+        end = NOW[lang]
+    return start, end
+
+
+def date_line(dates: str, lang: str = "en") -> str:
+    s, e = split_dates(dates, lang)
+    return f"{s} - {e}" if e else s
+
+
+def positions(cv: dict) -> list[dict]:
+    """Experience entries split into the fields application portals ask for."""
+    lang = _lang(cv)
+    out = []
+    for e in cv.get("experience", []):
+        s, en = split_dates(e.get("dates", ""), lang)
+        out.append({"title": e.get("title", ""), "company": e.get("company", ""), "location": e.get("location", ""),
+                    "from": s, "to": en, "current": en == NOW[lang],
+                    "description": "\n".join(f"- {b}" for b in e.get("bullets", []))})
+    return out
 
 
 # ------------------------------------------------------------------ ATS check ---
@@ -95,12 +123,14 @@ def build_docx(cv: dict, cfg: dict) -> bytes:
         s.paragraph_format.space_before = Pt(0 if name == "Title" else 10 if name == "Heading 1" else 6)
         s.paragraph_format.space_after = Pt(2)
 
-    d.add_paragraph(cfg.get("full_name") or cv.get("name") or "", style="Title")
+    lang = _lang(cv)
+    p = d.add_paragraph()
+    r = p.add_run(cfg.get("full_name") or cv.get("name") or "")
+    r.bold, r.font.size, r.font.color.rgb = True, Pt(20), accent
     if cv.get("headline"):
         d.add_paragraph(cv["headline"])
-    contact = contact_line(cfg).replace("   |   ", " | ")
-    if contact:
-        d.add_paragraph(contact)
+    for item in _contact_items(cfg):          # one item per line: parsers find e-mail and phone reliably
+        d.add_paragraph(item).paragraph_format.space_after = Pt(0)
 
     def heading(t):
         d.add_paragraph(t, style="Heading 1")
@@ -111,17 +141,17 @@ def build_docx(cv: dict, cfg: dict) -> bytes:
     if cv.get("experience"):
         heading(h["experience"])
         for e in cv["experience"]:
-            d.add_paragraph(" | ".join(x for x in [e.get("title"), e.get("company"), e.get("dates")] if x),
-                            style="Heading 2")
-            if e.get("location"):
-                d.add_paragraph(e["location"])
+            d.add_paragraph(e.get("title", ""), style="Heading 2")
+            d.add_paragraph(", ".join(x for x in [e.get("company"), e.get("location")] if x)).paragraph_format.space_after = Pt(0)
+            d.add_paragraph(date_line(e.get("dates", ""), lang))
             for b in e.get("bullets", []):
                 d.add_paragraph(b, style="List Bullet")
     if cv.get("education"):
         heading(h["education"])
         for e in cv["education"]:
-            d.add_paragraph(" | ".join(x for x in [e.get("degree"), e.get("school"), e.get("dates")] if x),
-                            style="Heading 2")
+            d.add_paragraph(e.get("degree", ""), style="Heading 2")
+            d.add_paragraph(e.get("school", "")).paragraph_format.space_after = Pt(0)
+            d.add_paragraph(date_line(e.get("dates", ""), lang))
             if e.get("details"):
                 d.add_paragraph(e["details"])
     if cv.get("certifications"):
@@ -161,12 +191,12 @@ def build_pdf(cv: dict, cfg: dict) -> bytes:
     h1 = ParagraphStyle("h1", parent=base, fontName="Helvetica-Bold", fontSize=12, leading=15, textColor=accent,
                         spaceBefore=9, spaceAfter=3)
     h2 = ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=10.5, spaceBefore=5)
+    lang = _lang(cv)
     story = [Paragraph(x(cfg.get("full_name") or cv.get("name") or ""), title)]
     if cv.get("headline"):
         story.append(Paragraph(x(cv["headline"]), base))
-    contact = contact_line(cfg).replace("   |   ", " | ")
-    if contact:
-        story.append(Paragraph(x(contact), base))
+    for item in _contact_items(cfg):
+        story.append(Paragraph(x(item), base))
 
     def bullets(items):
         return ListFlowable([ListItem(Paragraph(x(b), base), leftIndent=10) for b in items],
@@ -177,15 +207,17 @@ def build_pdf(cv: dict, cfg: dict) -> bytes:
     if cv.get("experience"):
         story.append(Paragraph(h["experience"], h1))
         for e in cv["experience"]:
-            story.append(Paragraph(x(" | ".join(v for v in [e.get("title"), e.get("company"), e.get("dates")] if v)), h2))
-            if e.get("location"):
-                story.append(Paragraph(x(e["location"]), base))
+            story.append(Paragraph(x(e.get("title", "")), h2))
+            story.append(Paragraph(x(", ".join(v for v in [e.get("company"), e.get("location")] if v)), base))
+            story.append(Paragraph(x(date_line(e.get("dates", ""), lang)), base))
             if e.get("bullets"):
                 story.append(bullets(e["bullets"]))
     if cv.get("education"):
         story.append(Paragraph(h["education"], h1))
         for e in cv["education"]:
-            story.append(Paragraph(x(" | ".join(v for v in [e.get("degree"), e.get("school"), e.get("dates")] if v)), h2))
+            story.append(Paragraph(x(e.get("degree", "")), h2))
+            story.append(Paragraph(x(e.get("school", "")), base))
+            story.append(Paragraph(x(date_line(e.get("dates", ""), lang)), base))
             if e.get("details"):
                 story.append(Paragraph(x(e["details"]), base))
     if cv.get("certifications"):
@@ -203,6 +235,11 @@ def build_pdf(cv: dict, cfg: dict) -> bytes:
                       bottomMargin=18 * mm, title=f"CV {cfg.get('full_name') or ''}".strip(),
                       author=cfg.get("full_name") or "").build(story)
     return buf.getvalue()
+
+
+def _contact_items(cfg: dict) -> list[str]:
+    addr = ", ".join(l.strip() for l in (cfg.get("address") or "").splitlines() if l.strip())
+    return [v for v in [cfg.get("email"), cfg.get("phone"), addr, (cfg.get("linkedin_url") or "").replace("https://", "")] if v]
 
 
 def filename(cfg: dict, company: str, ext: str) -> str:

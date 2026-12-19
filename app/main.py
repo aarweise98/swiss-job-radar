@@ -369,7 +369,8 @@ def job_detail(request: Request, uj_id: int, isco: str = "", user: User = Depend
            if cv.strip() else None)
     return render(request, "job.html", user, uj=uj, job=job, has_key=bool(user.ai_key_enc),
                   swiss_default=swiss_default, lang_default=lang_default, band=band,
-                  posted_pay=salary.posted_range(job.description or ""), isco_groups=salary.GROUPS, chf=salary.chf, ats=ats)
+                  posted_pay=salary.posted_range(job.description or ""), isco_groups=salary.GROUPS, chf=salary.chf, ats=ats,
+                  cv_positions=cvopt.positions(uj.cv_tailored) if uj.cv_tailored else [])
 
 
 @app.post("/jobs/{uj_id}/cv")

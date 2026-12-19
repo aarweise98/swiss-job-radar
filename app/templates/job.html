@@ -15,6 +15,11 @@
         {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if uj.status==s }}>{{ s|capitalize }}</option>{% endfor %}
       </select>
     </div>
+    <div class="notesbox">
+      <label for="notes">Notizen <span class="muted small" id="notestate">{{ 'speichert automatisch' }}</span></label>
+      <textarea id="notes" rows="2" class="autogrow" data-max="320" placeholder="z. B. Kontaktperson, Gesprächstermin, Gehaltsband, nächster Schritt"
+                oninput="notesChanged({{ uj.id }})">{{ uj.notes }}</textarea>
+    </div>
     <h3>Stellenbeschreibung</h3>
     {% if job.description %}<div class="desc">{{ job.description }}</div>
     {% else %}<p class="muted">Für diese Stelle liegt nur der Titel vor. Öffne das Inserat für Details.</p>{% endif %}
@@ -68,12 +73,16 @@
         <button class="primary" id="genbtn">{{ 'Neu erzeugen' if uj.letter_text else 'Anschreiben erzeugen' }}</button>
       </form>
       {% endif %}
-      <textarea id="letter" rows="22" placeholder="Hier erscheint das Anschreiben. Du kannst es bearbeiten und speichern.">{{ uj.letter_text }}</textarea>
+      <div id="letterbox" class="{{ '' if uj.letter_text else 'is-empty' }}">
+      {% if not uj.letter_text %}<p class="muted small letter-empty">Noch kein Anschreiben. Lass es erzeugen oder
+        <button type="button" class="link" onclick="document.getElementById('letterbox').classList.remove('is-empty'); document.getElementById('letter').focus()">schreib es selbst</button>.</p>{% endif %}
+      <textarea id="letter" rows="6" class="autogrow" data-max="640" placeholder="Hier erscheint das Anschreiben. Du kannst es bearbeiten und speichern.">{{ uj.letter_text }}</textarea>
       <div class="actions">
         <button class="primary" onclick="downloadLetter({{ uj.id }}, 'pdf')">Als PDF herunterladen</button>
         <button onclick="downloadLetter({{ uj.id }}, 'docx')">Als Word</button>
         <button onclick="saveLetter({{ uj.id }})">Speichern</button>
         <button onclick="copyLetter()">Kopieren</button>
+      </div>
       </div>
     </section>
 
@@ -153,11 +162,7 @@
       {% endif %}
     </section>
 
-    <section class="card">
-      <h2>Notizen</h2>
-      <textarea id="notes" rows="4">{{ uj.notes }}</textarea>
-      <button onclick="saveNotes({{ uj.id }})">Notiz speichern</button>
-    </section>
+
   </aside>
 </div>
 {% endblock %}

@@ -113,7 +113,11 @@ async function genLetter(ev, id) {
   const j = await post(`/jobs/${id}/letter`, fd);
   busy(btn, false);
   if (j.error) { alert(j.error); return; }
-  document.getElementById("letter").value = j.text;
+  const box = document.getElementById("letterbox");
+  box.classList.remove("is-empty");
+  box.querySelector(".letter-empty")?.remove();
+  const ta = document.getElementById("letter");
+  ta.value = j.text; autogrow(ta);
   btn.textContent = "Neu erzeugen";
 }
 
@@ -308,4 +312,29 @@ async function tailorCv(id, btn) {
   busy(btn, false); btn.textContent = btn.dataset.orig;
   if (j.error) { alert(j.error); return; }
   location.reload();
+}
+
+// ---- textareas that grow with their text (up to data-max px, then scroll) ----
+function autogrow(ta) {
+  ta.style.height = "auto";
+  ta.style.height = Math.min(ta.scrollHeight + 2, +ta.dataset.max || 600) + "px";
+}
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("textarea.autogrow").forEach(ta => {
+    autogrow(ta);
+    ta.addEventListener("input", () => autogrow(ta));
+  });
+});
+
+// ---- notes save themselves shortly after typing ----
+let notesTimer = null;
+function notesChanged(id) {
+  const st = document.getElementById("notestate");
+  st.textContent = "…";
+  clearTimeout(notesTimer);
+  notesTimer = setTimeout(async () => {
+    const sel = document.querySelector("select.status");
+    const j = await post(`/jobs/${id}/status`, { status: sel.value, notes: document.getElementById("notes").value });
+    st.textContent = j.error ? "nicht gespeichert" : "gespeichert";
+  }, 900);
 }

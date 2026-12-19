@@ -407,3 +407,12 @@ code.pw { font-size: 1rem; padding: .1rem .4rem; background: #fff; border-radius
 .setrow input:not([type=checkbox]) { max-width: 30rem; }
 .industries { list-style: none; margin: .2rem 0 .4rem; padding: 0; display: grid; gap: .25rem; font-size: .92rem; }
 .industries li { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px dotted var(--line); padding-bottom: .2rem; }
+
+/* ---- job detail: notes up top, compact letter ---- */
+.notesbox { margin: .9rem 0 .4rem; }
+.notesbox label { display: flex; flex-direction: row; gap: .6rem; align-items: baseline; font-weight: 600; font-size: .92rem; margin-bottom: .3rem; }
+.notesbox label span { display: inline; }
+.notesbox textarea { min-height: 2.8rem; }
+#letterbox.is-empty #letter, #letterbox.is-empty .actions { display: none; }
+.letter-empty { margin: .7rem 0 0; }
+textarea.autogrow { overflow-y: auto; }

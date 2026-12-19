@@ -101,7 +101,7 @@
       <ul class="atslist">
         {% for r in ats.rows %}<li class="{{ r.state }}"><span class="mark">{{ {'exact':'✓','other':'≈','declared':'+','missing':'✗'}[r.state] }}</span>
           <span title="In der Ausschreibung: {{ r.phrase }}">{{ r.skill }}</span>
-          <em>{{ {'exact':'steht so im CV','other':'anders formuliert','declared':'kannst du laut Einstellungen, fehlt im CV','missing':'nicht belegt'}[r.state] }}</em></li>{% endfor %}
+          <em>{{ {'exact':'steht so im CV','other':'anders formuliert','declared':'laut deinem Profil vorhanden, fehlt aber im CV','missing':'nicht belegt'}[r.state] }}</em></li>{% endfor %}
       </ul>
       <details class="table-view"><summary>Format-Check</summary>
         <ul class="checks">{% for c in ats.checks %}<li class="{{ 'ok' if c.ok else 'no' }}">{{ '✓' if c.ok else '✗' }} {{ c.label }}</li>{% endfor %}</ul>

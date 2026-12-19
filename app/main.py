@@ -361,7 +361,8 @@ def job_detail(request: Request, uj_id: int, isco: str = "", user: User = Depend
     band = salary.band(job, cfg.get("salary_age", "-1"), isco or None)
     from . import cvopt
     cv, _li = user_profile(db, user)
-    ats = cvopt.ats_check(cv, job, cfg.get("extra_skills", [])) if cv.strip() else None
+    ats = (cvopt.ats_check(cv, job, cfg.get("extra_skills", []) + [cfg.get("profile_notes", "")])
+           if cv.strip() else None)
     return render(request, "job.html", user, uj=uj, job=job, has_key=bool(user.ai_key_enc),
                   swiss_default=swiss_default, lang_default=lang_default, band=band,
                   posted_pay=salary.posted(job.description or ""), isco_groups=salary.GROUPS, chf=salary.chf, ats=ats)

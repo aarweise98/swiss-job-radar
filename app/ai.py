@@ -300,6 +300,10 @@ Skala 0–10 (gilt für "level" und "required"):
 Regeln:
 - Ermittle zuerst die Berufsjahre. Ein duales Studium mit Praxisphasen beim Arbeitgeber zählt voll als Berufserfahrung.
   Ein reines Vollzeitstudium zählt nicht, Praktika und Werkstudentenjobs höchstens halb.
+- Ermittle dann die Branchenerfahrung: Rechne für jede Branche alle Stationen bei Arbeitgebern dieser Branche zusammen,
+  einschliesslich dualem Studium. Beispiel: "Dual Student 08/2017 – 02/2021, State Tax Office" und "Data Scientist
+  03/2021 – 09/2024, State Tax Office" sind zusammen 7 Jahre öffentlicher Sektor. Kundenprojekte als Berater zählen
+  für die Branche des Kunden. Nutze diese Summen für "Branche & Regulierung" und nenne sie dort.
 - Werte über 6 setzen in der Regel mehr als 6 Berufsjahre im jeweiligen Thema voraus, Werte über 8 zusätzlich klare Belege für Verantwortung oder Führung.
 - Nur was der Lebenslauf, die Zeugnisse oder Zertifikate konkret belegen, zählt. Schlagworte, Jobtitel und Selbstbeschreibungen ohne Beleg zählen wenig, Zertifikate allein höchstens 3.
 - "required" ist das Niveau, das die typischen Zielstellen oben in diesem Bereich erwarten (nicht das Maximum einzelner Ausreisser).
@@ -311,6 +315,7 @@ Gib genau dieses JSON zurück. Texte auf Deutsch, sprich die Person mit "du" an,
 {{"years_experience": <Zahl>,
   "seniority": "<höchstens 4 Wörter, z. B. Senior Consultant oder Mid-Level>",
   "seniority_note": "<1 kurzer Satz, warum>",
+  "industry_years": [{{"industry": "<z. B. Öffentlicher Sektor, Pharma und Healthcare>", "years": <Zahl>}}],
   "summary": "<höchstens 3 kurze Sätze, zusammen unter 60 Wörtern: wo du im Markt stehst und für welche Rollen du realistisch passt>",
   "areas": [{{"name": "<Bereich exakt wie oben>", "level": <0-10>, "required": <0-10>,
               "evidence": "<1 Satz, höchstens 20 Wörter: worauf der Wert beruht>",
@@ -339,6 +344,13 @@ Gib genau dieses JSON zurück. Texte auf Deutsch, sprich die Person mit "du" an,
                     "to_improve": str(a.get("to_improve", "")).replace(" – ", ", ")})
     data["areas"] = out
     data["next_steps"] = [str(s).replace(" – ", ", ") for s in data.get("next_steps", [])][:3]
+    iy = []
+    for x in data.get("industry_years", []) or []:
+        try:
+            iy.append({"industry": str(x.get("industry", "")), "years": round(float(x.get("years", 0)), 1)})
+        except (TypeError, ValueError, AttributeError):
+            continue
+    data["industry_years"] = [x for x in iy if x["industry"] and x["years"] > 0][:5]
     for k in ("seniority", "seniority_note", "summary"):
         data[k] = str(data.get(k, "")).replace(" – ", ", ")
     return data

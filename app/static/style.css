@@ -405,3 +405,5 @@ article.job.saved { box-shadow: inset 4px 0 0 #22b88d; transition: box-shadow .2
 label.check.inline { display: inline-flex; gap: .3rem; font-weight: 400; }
 code.pw { font-size: 1rem; padding: .1rem .4rem; background: #fff; border-radius: 6px; user-select: all; }
 .setrow input:not([type=checkbox]) { max-width: 30rem; }
+.industries { list-style: none; margin: .2rem 0 .4rem; padding: 0; display: grid; gap: .25rem; font-size: .92rem; }
+.industries li { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px dotted var(--line); padding-bottom: .2rem; }

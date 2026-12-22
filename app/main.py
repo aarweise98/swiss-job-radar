@@ -2,6 +2,7 @@
 import io
 import logging
 import re
+import secrets
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -15,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import ai, config, radar, security
+from . import ai, oidc, config, radar, security
 from .crawler import TASKS, ai_evaluate_one, dedupe_key, share_ai, supporting_docs, cleanup_stale_tasks, home_coords, scheduled_check, score_user_job, user_profile
 from .db import DEFAULT_SETTINGS, Document, Job, TaskRun, User, UserJob, get_db, init_db, utcnow
 from .geo import geocode
@@ -167,12 +168,16 @@ def index(request: Request):
 
 
 def _registration_open(db) -> bool:
+    if config.OIDC_ONLY and oidc.enabled():
+        return False
     return config.ALLOW_REGISTRATION or db.scalar(select(func.count(User.id))) == 0
 
 
 @app.get("/login", response_class=HTMLResponse)
-def login_page(request: Request, db=Depends(get_db)):
-    return render(request, "login.html", can_register=_registration_open(db),
+def login_page(request: Request, lokal: int = 0, db=Depends(get_db)):
+    return render(request, "login.html", can_register=_registration_open(db) and not config.OIDC_ONLY,
+                  oidc_on=oidc.enabled(), oidc_label=config.OIDC_BUTTON_LABEL,
+                  show_password=not (config.OIDC_ONLY and oidc.enabled()) or bool(lokal),
                   radar=radar.build(radar.from_cookie(request.cookies.get(radar.COOKIE))))
 
 
@@ -182,6 +187,9 @@ def login(request: Request, email: str = Form(...), password: str = Form(...), d
     if not user or not security.verify_password(password, user.password_hash):
         flash(request, "E-Mail oder Passwort falsch.", "error")
         return RedirectResponse("/login", status_code=303)
+    if config.OIDC_ONLY and oidc.enabled() and not user.is_admin:
+        flash(request, "Bitte melde dich über den Anmeldedienst an.", "error")
+        return RedirectResponse("/login", status_code=303)
     request.session.clear()
     request.session["uid"] = user.id
     return remember_home(RedirectResponse("/jobs", status_code=303), user)
@@ -189,8 +197,78 @@ def login(request: Request, email: str = Form(...), password: str = Form(...), d
 
 @app.post("/logout")
 def logout(request: Request):
+    id_token = request.session.get("oidc_id_token", "")
     request.session.clear()
+    if id_token and oidc.enabled():
+        url = oidc.logout_url(id_token, request)
+        if url:
+            return RedirectResponse(url, status_code=303)
     return RedirectResponse("/login", status_code=303)
+
+
+@app.get("/auth/oidc/start")
+def oidc_start(request: Request):
+    if not oidc.enabled():
+        flash(request, "Die Anmeldung über OIDC ist nicht eingerichtet.", "error")
+        return RedirectResponse("/login", status_code=303)
+    try:
+        return RedirectResponse(oidc.start(request), status_code=303)
+    except oidc.OIDCError as e:
+        flash(request, str(e), "error")
+        return RedirectResponse("/login", status_code=303)
+
+
+@app.get("/auth/oidc/callback")
+def oidc_callback(request: Request, code: str = "", state: str = "", error: str = "", error_description: str = "",
+                  db=Depends(get_db)):
+    if error:
+        flash(request, f"Anmeldung abgebrochen: {error_description or error}", "error")
+        return RedirectResponse("/login", status_code=303)
+    try:
+        claims = oidc.finish(request, code, state)
+    except oidc.OIDCError as e:
+        flash(request, str(e), "error")
+        return RedirectResponse("/login", status_code=303)
+    grp = oidc.groups(claims)
+    if config.OIDC_ALLOWED_GROUP and config.OIDC_ALLOWED_GROUP.lower() not in grp:
+        flash(request, "Dein Konto im Anmeldedienst ist für JobRadar nicht freigeschaltet. Frag den Admin.", "error")
+        return RedirectResponse("/login", status_code=303)
+    sub = str(claims["sub"])
+    email = str(claims.get("email") or "").strip().lower()
+    user = db.scalar(select(User).where(User.oidc_sub == sub))
+    if not user and email and (claims.get("email_verified") is True or config.OIDC_TRUST_EMAIL):
+        user = db.scalar(select(User).where(User.email == email))
+        if user and user.oidc_sub and user.oidc_sub != sub:
+            user = None                                  # already linked to another identity
+        if user:
+            user.oidc_sub = sub
+    if not user:
+        if not config.OIDC_AUTO_CREATE:
+            flash(request, "Für dieses Konto gibt es in JobRadar noch keinen Zugang. Frag den Admin.", "error")
+            return RedirectResponse("/login", status_code=303)
+        if not email:
+            flash(request, "Der Anmeldedienst hat keine E-Mail-Adresse geliefert (Scope „email“ freigeben).", "error")
+            return RedirectResponse("/login", status_code=303)
+        if db.scalar(select(User).where(User.email == email)):
+            flash(request, "Ein Konto mit dieser E-Mail gibt es schon. Ein Admin kann es verknüpfen, "
+                           "oder „E-Mail-Adressen vertrauen“ unter Admin einschalten.", "error")
+            return RedirectResponse("/login", status_code=303)
+        first = db.scalar(select(func.count(User.id))) == 0
+        s = dict(DEFAULT_SETTINGS)
+        s["email"] = email
+        if claims.get("name"):
+            s["full_name"] = str(claims["name"])
+        user = User(email=email, password_hash=security.hash_password(secrets.token_urlsafe(32)), is_admin=first,
+                    settings=s, oidc_sub=sub)
+        db.add(user)
+        flash(request, "Willkommen! Lade als Erstes deinen Lebenslauf hoch und prüfe die Einstellungen.")
+    if config.OIDC_ADMIN_GROUP:
+        user.is_admin = config.OIDC_ADMIN_GROUP.lower() in grp
+    db.commit()
+    request.session.clear()
+    request.session["uid"] = user.id
+    request.session["oidc_id_token"] = claims.get("_id_token", "")[:4000]
+    return remember_home(RedirectResponse("/jobs", status_code=303), user)
 
 
 @app.get("/register", response_class=HTMLResponse)
@@ -948,7 +1026,8 @@ def admin_page(request: Request, user: User = Depends(admin_user), db=Depends(ge
                               "secret": secret, "value": ("" if secret else val), "set": bool(val) if secret else None,
                               "overridden": k in ov})
     new_pw = request.session.pop("new_user_pw", None)
-    return render(request, "admin.html", user, users=users, counts=counts, settings_rows=settings_rows, new_pw=new_pw)
+    return render(request, "admin.html", user, users=users, counts=counts, settings_rows=settings_rows, new_pw=new_pw,
+                  oidc_on=oidc.enabled(), oidc_only=config.OIDC_ONLY, oidc_redirect=oidc.redirect_uri(request))
 
 
 @app.post("/admin/settings")

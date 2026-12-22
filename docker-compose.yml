@@ -21,6 +21,10 @@ services:
       MAX_DETAILS_PER_RUN: ${MAX_DETAILS_PER_RUN:-120}
       ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}
       ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
+      # Optional sign-in via OpenID Connect (e.g. PocketID); can also be set under Admin
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
     volumes:
       - jobradar-data:/data
     labels:

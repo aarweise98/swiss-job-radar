@@ -145,3 +145,10 @@ body.auth {
   .formwrap { margin: 0 auto; padding-top: 16px; }
   .formwrap h2 { font-size: 1.6rem; margin-bottom: 1.2rem; }
 }
+
+/* sign-in via OIDC */
+a.go.sso { display: flex; align-items: center; justify-content: center; gap: .55rem; text-decoration: none; margin-top: .4rem; }
+.or { display: flex; align-items: center; gap: .8rem; color: var(--muted, #6b7f8c); font-size: .85rem; margin: 1.2rem 0 .2rem; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: .35; }
+.go.secondary { background: transparent; color: var(--rhine); border: 1.5px solid var(--rhine); }
+.go.secondary:hover { background: rgba(15, 42, 61, .06); }

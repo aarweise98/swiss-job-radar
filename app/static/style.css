@@ -434,3 +434,4 @@ button.copy.block { display: block; width: 100%; }
 button.copy:hover { border-color: #a9b8c2; }
 button.copy:focus-visible { outline: 2px solid var(--rhine); }
 button.copy.copied { background: #d3f3e7; border-color: #22b88d; }
+code.callback { font-size: .95rem; padding: .1rem .4rem; background: #fff; border-radius: 6px; user-select: all; }

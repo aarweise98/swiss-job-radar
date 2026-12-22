@@ -49,6 +49,17 @@ ADZUNA_APP_KEY = os.getenv("ADZUNA_APP_KEY", "").strip()
 MAX_DETAILS_PER_RUN = int(os.getenv("MAX_DETAILS_PER_RUN", "120"))
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "10"))
 
+# Sign-in with OpenID Connect (PocketID, Authentik, Keycloak …) – also editable under Admin
+OIDC_ISSUER = os.getenv("OIDC_ISSUER", "").strip().rstrip("/")
+OIDC_CLIENT_ID = os.getenv("OIDC_CLIENT_ID", "").strip()
+OIDC_CLIENT_SECRET = os.getenv("OIDC_CLIENT_SECRET", "").strip()
+OIDC_BUTTON_LABEL = os.getenv("OIDC_BUTTON_LABEL", "Mit PocketID anmelden")
+OIDC_AUTO_CREATE = _bool("OIDC_AUTO_CREATE", True)
+OIDC_TRUST_EMAIL = _bool("OIDC_TRUST_EMAIL", True)
+OIDC_ALLOWED_GROUP = os.getenv("OIDC_ALLOWED_GROUP", "").strip()
+OIDC_ADMIN_GROUP = os.getenv("OIDC_ADMIN_GROUP", "").strip()
+OIDC_ONLY = _bool("OIDC_ONLY", False)
+
 BROWSER_UA = os.getenv(
     "BROWSER_UA",
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -66,6 +77,20 @@ EDITABLE = {
     "MAX_UPLOAD_MB": (int, "Maximale Upload-Grösse (MB)", "Für Lebensläufe, Zeugnisse und Zertifikate.", False, False),
     "ADZUNA_APP_ID": (str, "Adzuna App-ID", "Optional, für die Quelle Adzuna.", False, False),
     "ADZUNA_APP_KEY": (str, "Adzuna App-Key", "Optional, für die Quelle Adzuna.", False, True),
+    "OIDC_ISSUER": (str, "OIDC: Issuer-URL", "Adresse deines Anmeldedienstes, z. B. https://login.weise.uk", False, False),
+    "OIDC_CLIENT_ID": (str, "OIDC: Client-ID", "Aus dem OIDC-Client, den du im Anmeldedienst für JobRadar anlegst.", False, False),
+    "OIDC_CLIENT_SECRET": (str, "OIDC: Client-Secret", "Aus demselben OIDC-Client.", False, True),
+    "OIDC_BUTTON_LABEL": (str, "OIDC: Beschriftung des Anmeldeknopfs", "Text auf der Anmeldeseite.", False, False),
+    "OIDC_AUTO_CREATE": (bool, "OIDC: Konten automatisch anlegen",
+                         "Wer sich über den Anmeldedienst anmeldet und noch kein Konto hat, bekommt eines.", False, False),
+    "OIDC_TRUST_EMAIL": (bool, "OIDC: E-Mail-Adressen vertrauen",
+                         "Bestehende Konten mit gleicher E-Mail werden beim ersten Anmelden verknüpft. Nur an, wenn Nutzer "
+                         "ihre E-Mail im Anmeldedienst nicht selbst ändern können oder sie bestätigt wird.", False, False),
+    "OIDC_ALLOWED_GROUP": (str, "OIDC: Nur diese Gruppe darf rein", "Leer = alle Nutzer des Anmeldedienstes.", False, False),
+    "OIDC_ADMIN_GROUP": (str, "OIDC: Admin-Gruppe", "Mitglieder dieser Gruppe werden Admin. Leer = Rollen nur hier verwalten.",
+                         False, False),
+    "OIDC_ONLY": (bool, "OIDC: Nur noch über den Anmeldedienst anmelden",
+                  "Blendet Passwort-Anmeldung und Registrierung aus. Notzugang für Admins: /login?lokal=1", False, False),
     "SCHEDULER_CHECK_MINUTES": (int, "Automatische Suche: Prüfintervall (Minuten)", "Wie oft geprüft wird, ob eine automatische Suche fällig ist.", True, False),
 }
 ENV_DEFAULTS = {k: globals()[k] for k in EDITABLE}

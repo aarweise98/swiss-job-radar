@@ -20,7 +20,7 @@
     <tr>
       <td>{{ u.email }}</td><td>{{ u.created_at|date }}</td><td>{{ u.last_crawl_at|date }}</td>
       <td>{{ counts.get(u.id, 0) }}</td><td>{{ '✓' if u.ai_key_enc else '–' }}</td>
-      <td>{{ 'Admin' if u.is_admin else 'Nutzer' }}</td>
+      <td>{{ 'Admin' if u.is_admin else 'Nutzer' }}{% if u.oidc_sub %} <span class="muted small" title="Über OIDC verknüpft">· SSO</span>{% endif %}</td>
       <td class="nowrap">{% if u.id != user.id %}
         <form method="post" action="/admin/user/{{ u.id }}/toggle-admin" class="inline"><button class="link small">{{ 'Admin entziehen' if u.is_admin else 'zum Admin' }}</button></form>
         <details class="inline"><summary class="link small">Passwort setzen</summary>
@@ -40,6 +40,19 @@
     <label class="check"><input type="checkbox" name="is_admin" value="1"> Admin-Rechte</label>
     <button class="primary">Konto anlegen</button>
   </form>
+</section>
+
+<section class="card" id="oidc">
+  <h2>Anmeldung über OIDC (z. B. PocketID)</h2>
+  <p>Status: {% if oidc_on %}<b class="ok">eingerichtet</b>{% if oidc_only %}, Passwort-Anmeldung ist aus{% endif %}{% else %}<b>noch nicht eingerichtet</b>{% endif %}</p>
+  <ol class="small">
+    <li>In PocketID unter <i>OIDC Clients</i> einen neuen Client „JobRadar“ anlegen.</li>
+    <li>Als Callback-URL eintragen: <code class="callback">{{ oidc_redirect }}</code></li>
+    <li>Client-ID und Client-Secret unten bei den Systemeinstellungen eintragen, Issuer-URL ist die Adresse von PocketID, z. B. <code>https://login.weise.uk</code>.</li>
+    <li>Optional: in PocketID Gruppen anlegen und unten „Nur diese Gruppe“ bzw. „Admin-Gruppe“ setzen. Dafür im Client die Gruppen freigeben.</li>
+    <li>Abmelden und mit dem neuen Knopf anmelden. Bestehende Konten werden über die E-Mail verknüpft.</li>
+  </ol>
+  <p class="muted small">Erst wenn die Anmeldung klappt, „Nur noch über den Anmeldedienst anmelden“ einschalten. Notzugang für Admins bleibt <code>/login?lokal=1</code>.</p>
 </section>
 
 <section class="card" id="system">

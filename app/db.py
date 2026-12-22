@@ -74,6 +74,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    oidc_sub: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     settings: Mapped[dict] = mapped_column(JSON, default=dict)
     ai_key_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -206,6 +207,9 @@ def init_db() -> None:
         cols = {r[1] for r in con.exec_driver_sql("PRAGMA table_info(user_jobs)")}
         if "status_history" not in cols:
             con.exec_driver_sql("ALTER TABLE user_jobs ADD COLUMN status_history JSON DEFAULT '[]'")
+        ucols = {r[1] for r in con.exec_driver_sql("PRAGMA table_info(users)")}
+        if "oidc_sub" not in ucols:
+            con.exec_driver_sql("ALTER TABLE users ADD COLUMN oidc_sub VARCHAR(255)")
         if "cv_tailored" not in cols:
             con.exec_driver_sql("ALTER TABLE user_jobs ADD COLUMN cv_tailored JSON")
 
